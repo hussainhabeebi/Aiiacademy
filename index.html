@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aiingo AI Academy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning product, confident and warm
+   IDEA a learner's passport: stamped skills, one path, one mentor on WhatsApp
+   PICTURE a phone with the AI mentor chat beside a stamped skill map
+   COLOUR white ground, ink black, marigold #ffb000 field, deep teal #0b5d63 support, vermilion accent
+   TYPE Sofia Sans Condensed 800 display + Instrument Sans text
+   LAYOUT sticky nav; each view is one hash page; phone stacks title, picture, actions */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1412);--ink:light-dark(#141414,#f2efe8);--mut:light-dark(#5b5b57,#a9a59b);--line:light-dark(#e4e1da,#2a302d);--card:light-dark(#faf8f3,#171d1a);--gold:#ffb000;--teal:light-dark(#0b5d63,#5fc7cc);--tealbg:light-dark(#e3f1f1,#13292a);--red:#e8441c;--ok:light-dark(#1f7a3a,#6fd38c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}body{background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;line-height:1.05;letter-spacing:-.01em;margin:0 0 .4em;text-wrap:balance}
+h1{font-size:clamp(36px,5.5vw,56px)}h2{font-size:clamp(28px,3.6vw,40px)}h3{font-size:22px}
+p{margin:0 0 1em;max-width:64ch}a{color:inherit}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 20px;border-radius:999px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font:600 16px "Instrument Sans",sans-serif;text-decoration:none;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink)}.btn:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.grid{display:grid;gap:16px}.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--tealbg);color:var(--teal)}
+.mut{color:var(--mut)}.nw{white-space:nowrap}.sample{font-size:13px;color:var(--mut)}
+input,select,textarea{font:16px "Instrument Sans",sans-serif;width:100%;min-height:46px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+.view{display:none}.view.on{display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.proto{background:var(--ink);color:var(--bg);font-size:13px;text-align:center;padding:6px 16px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
+.logo{font:800 24px "Sofia Sans Condensed",sans-serif;text-decoration:none;margin-right:auto;display:flex;align-items:center;gap:8px}
+.logo i{width:26px;height:26px;border-radius:7px;background:var(--gold);display:inline-block;position:relative}.logo i::after{content:"";position:absolute;inset:7px;border-radius:50%;border:3px solid #141414}
+.links{display:flex;flex-wrap:wrap;gap:2px 14px}.links a{text-decoration:none;font-weight:500;padding:8px 2px;border-bottom:2px solid transparent}.links a.here{border-color:var(--gold)}
+</style>
+<div class="proto">Prototype of the Aiingo AI Academy portal. Sample data; payments are simulated, not live.</div>
+<nav>
+<a class="logo" href="#home"><i></i>Aiingo AI Academy</a>
+<div class="links" id="links">
+<a href="#home">Home</a><a href="#courses">Courses</a><a href="#tools">Tools</a><a href="#mentor">Mentor</a><a href="#path">My path</a><a href="#passport">Skill passport</a><a href="#earn">Earn</a><a href="#business">For business</a>
+</div>
+<a class="btn" href="#checkout" style="min-height:40px">Enrol</a>
+</nav>
+
+<!-- HOME -->
+<section class="view" id="v-home">
+<style>
+.hero{background:var(--gold);color:#141414}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;align-items:center}
+.hero .btn{border-color:#141414;background:#141414;color:#fff}.hero .btn.ghost{background:transparent;color:#141414}
+.hero p{font-size:18px}
+.stage{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:18px;align-items:end}
+.phone{background:#141414;border-radius:30px;padding:10px;box-shadow:0 18px 0 -8px rgba(0,0,0,.18)}
+.scr{background:#efeae2;border-radius:22px;overflow:hidden;color:#141414;font-size:13.5px}
+.scr .top{background:#0b5d63;color:#fff;padding:10px 12px;font-weight:600}.scr .top small{display:block;font-weight:400;opacity:.8;font-size:12px}
+.msgs{padding:10px;display:grid;gap:7px}.m{max-width:88%;padding:7px 10px;border-radius:10px;background:#fff;line-height:1.35}.m.me{justify-self:end;background:#d9fdd3}
+.stamps{background:#fffdf7;border:2px solid #141414;border-radius:14px;padding:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.stamp{aspect-ratio:1;border-radius:50%;border:2.5px dashed #0b5d63;display:grid;place-items:center;text-align:center;font:700 12.5px/1.15 "Instrument Sans",sans-serif;padding:8px;color:#0b5d63;transform:rotate(-6deg)}
+.stamp.done{border-style:solid;background:#0b5d63;color:#fff;transform:rotate(4deg)}.stamp.lock{border-color:#c9c3b6;color:#8a8478;transform:none}
+.loop{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0;border-top:2px solid var(--ink)}
+.loop div{padding:22px 20px 22px 0;border-right:1px solid var(--line);padding-left:20px}.loop b{font:800 30px "Sofia Sans Condensed",sans-serif;color:var(--teal);display:block}
+@media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.stage{grid-template-columns:minmax(0,1fr)}.stamps{order:-1}}
+</style>
+<div class="hero band"><div class="wrap">
+<div>
+<h1>Learn AI for accounts, sales, marketing and business in 6 weeks, guided by a mentor on WhatsApp</h1>
+<p>Five job-ready courses, from AI Accounts Officer to AI Startup Consultant. Learn by doing real business work in a live lab. Prove skills without exams, get a verified skill passport, and earn from paid tasks while you learn.</p>
+<div style="display:flex;flex-wrap:wrap;gap:10px"><a class="btn" href="#checkout">Enrol now</a><a class="btn ghost" href="#skill-score">Get your AI Skill Score</a></div>
+<p style="margin-top:14px;font-size:14px">Kerala and UAE batches · Malayalam and English</p>
+</div>
+<div class="stage">
+<div class="phone"><div class="scr"><div class="top">Aiingo Mentor<small>online · WhatsApp</small></div><div class="msgs">
+<div class="m">Good morning Fathima. Today: 10 minutes on bank reconciliation.</div>
+<div class="m">I planted 3 mistakes in your lab ledger. Can you find them?</div>
+<div class="m me">Found 2! Stuck on the third</div>
+<div class="m">Hint: check the cheque dated 28 Nov against the statement.</div>
+</div></div></div>
+<div class="stamps" aria-label="Sample skill map">
+<div class="stamp done">AI prompting</div><div class="stamp done">Invoice capture</div><div class="stamp">Bank recon</div>
+<div class="stamp lock">VAT and GST</div><div class="stamp lock">MIS reports</div><div class="stamp lock">Month-end</div>
+</div>
+</div>
+</div></div>
+<div class="band"><div class="wrap">
+<h2>One loop: learn, prove, earn</h2>
+<div class="loop">
+<div><b>Learn</b>A lifelong AI mentor builds your path skill by skill, with simulations, a virtual company and planted mistakes.</div>
+<div><b>Prove</b>No final exam. Lab work, teach-backs and an AI job interview update your skills continuously.</div>
+<div><b>Earn</b>Paid micro-tasks and real client projects. Earnings and skills go into your learning wallet.</div>
+<div><b>Grow</b>Coaches guide you; the curriculum updates with what employers ask for.</div>
+</div>
+<p class="sample" style="margin-top:12px">Learner names and messages on this page are sample content.</p>
+</div></div>
+</section>
+
+<!-- COURSES -->
+<section class="view" id="v-courses">
+<style>
+.cur{display:flex;gap:6px;margin:6px 0 20px}.cur button{min-height:42px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font:600 15px "Instrument Sans";cursor:pointer}.cur button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.course h3{font-size:30px}.course ol{padding-left:20px;margin:10px 0}.course li{margin:4px 0}
+.plans{width:100%;border-collapse:collapse;margin-top:8px}.plans th,.plans td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:top}.plans td.p{text-align:right;font-weight:700;white-space:nowrap}
+</style>
+<div class="band"><div class="wrap">
+<h1>Five courses, one format</h1>
+<p>6 weeks · 2 live classes a week · lab tasks between classes · capstone project · verifiable skill passport.</p>
+<div class="grid g3" id="course-cards"></div>
+<h2 style="margin-top:40px">Plans and fees</h2>
+<div class="cur" role="group" aria-label="Currency"><button id="c-in" aria-pressed="true">India (INR)</button><button id="c-ae" aria-pressed="false">UAE (AED)</button></div>
+<div class="scroll"><table class="plans"><thead><tr><th>Plan</th><th>What's included</th><th style="text-align:right">Fee</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+<p class="sample" style="margin-top:10px">Suggested launch prices, plus GST (India) or VAT (UAE) at checkout.</p>
+</div></div>
+</section>
+
+<!-- MENTOR -->
+<section class="view" id="v-mentor">
+<style>
+.chat{max-width:620px;border:2px solid var(--ink);border-radius:20px;overflow:hidden}
+.chat .top{background:var(--teal);color:#fff;padding:12px 16px;font-weight:600}
+.log{background:light-dark(#efeae2,#1b211f);padding:14px;display:grid;gap:8px;min-height:300px;max-height:420px;overflow-y:auto}
+.log .m{background:var(--bg);color:var(--ink)}.log .m.me{background:light-dark(#d9fdd3,#1f4a32)}
+.quick{display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.quick button{min-height:42px;padding:0 14px;border-radius:999px;border:1.5px solid var(--teal);background:transparent;color:var(--teal);font:600 14px "Instrument Sans";cursor:pointer}
+.send{display:flex;gap:8px;padding:0 12px 12px}
+</style>
+<div class="band"><div class="wrap">
+<h1>Your lifelong AI mentor</h1>
+<p>The same mentor answers here and on WhatsApp. It knows your skill map, your lab work and your goals, and hands you to a human coach when needed.</p>
+<div class="chat"><div class="top">Aiingo Mentor · knows your path</div>
+<div class="log" id="log"></div>
+<div class="quick" id="quick"><button>What should I learn today?</button><button>Explain VAT simply</button><button>My progress</button><button>Explain VAT in Malayalam</button><button>Talk to a coach</button></div>
+<form class="send" id="send"><input id="msg" placeholder="Ask your mentor" aria-label="Message"><button class="btn" type="submit">Send</button></form>
+</div>
+<p class="sample" style="margin-top:10px">Demo mentor with scripted replies.</p>
+</div></div>
+</section>
+
+<!-- PATH -->
+<section class="view" id="v-path">
+<style>
+.skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+.sk{border-radius:12px;padding:14px;border:1.5px solid var(--line)}.sk b{display:block}.sk.done{background:var(--teal);color:#fff;border-color:var(--teal)}.sk.now{border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 14%,var(--bg))}.sk.lock{color:var(--mut)}
+.meter{height:10px;border-radius:9px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%;background:var(--teal)}
+.task{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+</style>
+<div class="band"><div class="wrap">
+<h1>Fathima's path: 4 of 12 skills mastered</h1>
+<div class="meter" style="max-width:520px;margin-bottom:24px"><i style="width:33%"></i></div>
+<div class="grid g2">
+<div><h3>Skill map</h3><div class="skills" id="skills"></div></div>
+<div class="grid" style="align-content:start">
+<div class="card"><h3>Next live class</h3><p><b>Thu 10 Dec, 8:00 pm GST</b><br>VAT returns with AI checks · Coach Anwar</p><a class="btn ghost" href="#path">Add to calendar</a></div>
+<div class="card"><h3>Lab: find the planted mistakes</h3>
+<div class="task"><span>Bank recon, November ledger</span><b class="nw">2 of 3 found</b></div>
+<div class="task"><span>Expense categories, 40 receipts</span><b class="nw" style="color:var(--ok)">Passed</b></div>
+<div class="task"><span>Teach-back: explain input VAT</span><b class="nw">Due Sat</b></div></div>
+<div class="card" style="border-color:var(--teal)"><h3>Coach note</h3><p style="margin:0">Strong on capture tasks. Slow down on reconciliations and read the dates first. Your virtual company internship opens after VAT. Anwar</p></div>
+</div></div>
+<p class="sample" style="margin-top:12px">Sample learner.</p>
+</div></div>
+</section>
+
+<!-- PASSPORT -->
+<section class="view" id="v-passport">
+<style>
+.pp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:24px;border:2px solid var(--ink);border-radius:20px;padding:24px;background:var(--card)}
+.pp ul{list-style:none;padding:0;margin:0}.pp li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.qr{background:#fff;padding:12px;border-radius:12px;border:1px solid var(--line)}
+@media(max-width:640px){.pp{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="band"><div class="wrap">
+<h1>Skill passport and learning wallet</h1>
+<p>A public, verifiable record of what you can do, with proof. Employers scan the QR code to check it.</p>
+<div class="pp">
+<div><h2 style="font-size:30px">Fathima Rahman</h2><p class="mut">AI Accounts Officer track · Kochi · Verified by Aiingo AI Academy</p>
+<ul>
+<li><span>AI prompting for finance</span><b class="nw">Mastered</b></li>
+<li><span>Invoice capture with AI</span><b class="nw">Mastered</b></li>
+<li><span>Expense categorisation</span><b class="nw">Mastered</b></li>
+<li><span>Tally data cleanup (paid task, client verified)</span><b class="nw">Wallet</b></li>
+<li><span>AI job interview</span><b class="nw">Opens week 6</b></li>
+</ul></div>
+<div><div class="qr"><svg id="qr" viewBox="0 0 25 25" width="100%" role="img" aria-label="Verification QR code (illustration)"></svg></div><p class="sample" style="margin-top:8px">Illustrative code. ID AIA-KL-2026-0418</p><a class="btn ghost" style="width:100%" href="#passport" id="share">Copy share link</a></div>
+</div>
+<p class="sample" style="margin-top:12px">Sample passport.</p>
+</div></div>
+</section>
+
+<!-- EARN -->
+<section class="view" id="v-earn">
+<style>.jobs{width:100%;border-collapse:collapse}.jobs th,.jobs td{padding:12px 8px;border-bottom:1px solid var(--line);text-align:left}.jobs td.r,.jobs th.r{text-align:right;white-space:nowrap}</style>
+<div class="band"><div class="wrap">
+<div class="grid g2" style="align-items:end"><div><h1>Earn while you learn</h1><p>Paid micro-tasks and supervised client projects, unlocked by the skills you master. Earnings can pay for your next course.</p></div>
+<div class="card"><span class="mut">Wallet balance</span><div style="font:800 48px 'Sofia Sans Condensed'">₹3,250</div><span class="mut">From 5 tasks · next payout Monday</span></div></div>
+<div class="scroll" style="margin-top:20px"><table class="jobs stack"><thead><tr><th>Task</th><th>Client</th><th>Needs skill</th><th class="r">Pay</th><th></th></tr></thead><tbody>
+<tr><td>Categorise 120 expense receipts</td><td>Travel agency, Kochi</td><td>Expense categorisation</td><td class="r">₹900</td><td><button class="btn ghost" data-take>Take task</button></td></tr>
+<tr><td>Clean customer ledger in Tally</td><td>Retailer, Kozhikode</td><td>Tally data cleanup</td><td class="r">₹1,400</td><td><button class="btn ghost" data-take>Take task</button></td></tr>
+<tr><td>Follow up 60 WhatsApp leads</td><td>Resort, Alleppey</td><td>WhatsApp follow-ups</td><td class="r">AED 120</td><td><button class="btn ghost" disabled>Locked</button></td></tr>
+</tbody></table></div>
+<p class="sample" style="margin-top:12px">Sample tasks and clients.</p>
+</div></div>
+</section>
+
+<!-- BUSINESS -->
+<section class="view" id="v-business">
+<div class="band"><div class="wrap grid g2">
+<div><h1>Hire verified AI talent, or post work</h1><p>Search skill passports, watch AI interview recordings, train your staff in private batches, or post paid tasks for supervised learners.</p>
+<ul><li>Bulk enrol staff with progress reports</li><li>Post micro-tasks and projects</li><li>Request skills for the next curriculum update</li></ul></div>
+<form class="card" id="biz"><h3>Post a task or request a batch</h3>
+<label for="b-name">Company name</label><input id="b-name" required>
+<label for="b-type">What do you need?</label><select id="b-type"><option>Post a paid micro-task</option><option>Private staff batch</option><option>Hire certified learners</option></select>
+<label for="b-msg">Details</label><textarea id="b-msg" rows="3"></textarea>
+<button class="btn" style="margin-top:14px" type="submit">Send request</button><p id="b-ok" class="mut" style="margin:10px 0 0" aria-live="polite"></p></form>
+</div></div>
+</section>
+
+<!-- CHECKOUT -->
+<section class="view" id="v-checkout">
+<style>
+.co{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;align-items:start}
+.steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;font-size:14px}.steps span{padding:4px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line)}.steps span.on{background:var(--ink);color:var(--bg)}
+.opt{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;cursor:pointer}.opt:has(input:checked){border-color:var(--teal);background:var(--tealbg)}.opt input{width:20px;min-height:20px;margin-top:3px;accent-color:var(--teal)}.opt b{display:block}
+.sum{position:sticky;top:84px}.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row.tot{border-top:2px solid var(--ink);margin-top:8px;padding-top:12px;font-weight:700;font-size:20px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0 14px}
+.over{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;z-index:20;padding:16px}.over.on{display:grid}
+.over .card{max-width:380px;text-align:center}.spin{width:42px;height:42px;border:4px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:8px auto 14px;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
+@media(max-width:820px){.co{grid-template-columns:minmax(0,1fr)}.sum{position:static}}
+</style>
+<div class="band"><div class="wrap">
+<h1>Enrol and pay</h1>
+<div class="steps"><span class="on">1 Choose plan</span><span class="on">2 Your details</span><span class="on">3 Pay securely</span></div>
+<form class="co" id="pay">
+<div>
+<h3>1. Course and plan</h3>
+<label for="f-course">Course</label><select id="f-course"><option value="acc">AI Accounts Officer</option><option value="sal">AI Sales Officer</option></select>
+<label for="f-region">Billing country</label><select id="f-region"><option value="in">India (INR)</option><option value="ae">United Arab Emirates (AED)</option></select>
+<div id="plan-opts" style="margin-top:14px"></div>
+<h3 style="margin-top:24px">2. Your details</h3>
+<div class="two"><div><label for="f-name">Full name</label><input id="f-name" autocomplete="name" required></div><div><label for="f-wa">WhatsApp number</label><input id="f-wa" type="tel" autocomplete="tel" placeholder="+91 or +971" required></div></div>
+<div class="two"><div><label for="f-mail">Email</label><input id="f-mail" type="email" autocomplete="email" required></div><div><label for="f-tax" id="f-tax-l">GSTIN (optional, for business invoice)</label><input id="f-tax"></div></div>
+<h3 style="margin-top:24px">3. Payment method</h3>
+<div id="gw"></div>
+<p class="mut" style="font-size:14px">You will be sent to the gateway's own secure page to pay. Aiingo never sees or stores your card details.</p>
+</div>
+<aside class="card sum">
+<h3>Order summary</h3>
+<div class="row"><span id="s-item">Course</span><span id="s-base" class="nw"></span></div>
+<div class="row" id="s-disc-row" style="display:none;color:var(--ok)"><span>Coupon LAUNCH20</span><span id="s-disc" class="nw"></span></div>
+<div class="row"><span id="s-tax-l">GST 18%</span><span id="s-tax" class="nw"></span></div>
+<div class="row tot"><span>Total</span><span id="s-tot" class="nw"></span></div>
+<label for="f-cp">Coupon</label><div style="display:flex;gap:8px"><input id="f-cp" placeholder="Try LAUNCH20"><button class="btn ghost" type="button" id="cp-go">Apply</button></div>
+<p id="cp-msg" class="mut" style="font-size:14px;margin:6px 0 0" aria-live="polite"></p>
+<label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:14px"><input type="checkbox" id="f-ok" required style="width:20px;min-height:20px;accent-color:var(--teal)"><span>I agree to the terms and the 7-day refund policy</span></label>
+<button class="btn" style="width:100%;margin-top:14px" type="submit" id="paybtn">Pay</button>
+<p class="sample" style="margin-top:10px">Simulated payment for this prototype.</p>
+</aside>
+</form>
+</div></div>
+<div class="over" id="over"><div class="card"><div class="spin"></div><h3 id="o-t">Connecting to Razorpay</h3><p class="mut" id="o-s">Complete the payment on the gateway page.</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" id="o-ok">Simulate success</button><button class="btn ghost" id="o-no">Simulate failure</button></div></div></div>
+</section>
+
+<!-- SUCCESS / FAIL -->
+<section class="view" id="v-payment-success">
+<div class="band"><div class="wrap" style="max-width:720px">
+<span class="tag" style="background:color-mix(in srgb,var(--ok) 18%,var(--bg));color:var(--ok)">Payment successful</span>
+<h1 style="margin-top:12px">You're enrolled. Your mentor will message you on WhatsApp now.</h1>
+<div class="card"><div class="row"><span>Receipt</span><b id="r-id"></b></div><div class="row"><span>Course</span><b id="r-c"></b></div><div class="row"><span>Paid via</span><b id="r-g"></b></div><div class="row tot"><span>Amount paid</span><span id="r-a"></span></div></div>
+<h3 style="margin-top:24px">What happens next</h3>
+<ol><li>WhatsApp welcome message with your portal login</li><li>Your lab company is set up within 10 minutes</li><li>Invoice emailed with your GST or VAT details</li><li>Join the batch group and your first live class</li></ol>
+<a class="btn" href="#path">Go to my path</a>
+</div></div>
+</section>
+<section class="view" id="v-payment-failed">
+<div class="band"><div class="wrap" style="max-width:720px">
+<span class="tag" style="background:color-mix(in srgb,var(--red) 16%,var(--bg));color:var(--red)">Payment not completed</span>
+<h1 style="margin-top:12px">No money was taken. You can try again or pay another way.</h1>
+<p>If your account was debited, it is refunded automatically by the bank, usually within 5 to 7 working days. Our team can also send a payment link on WhatsApp.</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#checkout">Try again</a><a class="btn ghost" href="#mentor">Ask for help</a></div>
+</div></div>
+</section>
+
+
+<!-- TOOLS HUB -->
+<section class="view" id="v-tools">
+<div class="band"><div class="wrap">
+<h1>15 tools for what schools and colleges leave out</h1>
+<p>Each tool fixes one gap in today's education system. Open any tool to try the demo.</p>
+<div class="tgrid" id="tgrid"></div>
+<h2 style="margin-top:40px">New in the curriculum this month</h2>
+<div class="scroll"><table class="jobs stack"><thead><tr><th>Update</th><th>Course</th><th>Why it was added</th></tr></thead><tbody>
+<tr><td>UAE e-invoicing basics</td><td>AI Accounts Officer</td><td>Employer requests from UAE partners</td></tr>
+<tr><td>AI video ads for reels</td><td>AI Marketing Officer</td><td>Top learner question this month</td></tr>
+<tr><td>AI agents for customer support</td><td>AI Business Manager</td><td>Rising in job posts</td></tr>
+</tbody></table></div>
+<p class="sample" style="margin-top:10px">Sample updates. The self-updating curriculum lists real changes here each month.</p>
+</div></div>
+</section>
+
+<!-- SKILL SCORE -->
+<section class="view" id="v-skill-score">
+<div class="band"><div class="wrap tool2">
+<div><h1>What's your AI Skill Score?</h1><p>Five quick questions about how you work today. You get a score out of 100 and the 3 skills to learn first.</p>
+<form id="ss-form" class="card"></form></div>
+<div class="card big" id="ss-out"><span class="mut">Your score</span><div class="num" id="ss-num">--</div><div class="meter"><i id="ss-bar" style="width:0"></i></div><p id="ss-tip" style="margin-top:14px">Answer the questions to see your score.</p></div>
+</div></div>
+</section>
+
+<!-- SIMOFFICE -->
+<section class="view" id="v-simoffice">
+<div class="band"><div class="wrap">
+<h1>AI SimOffice: your first day at Al Noor Trading, Dubai</h1>
+<p>Your AI boss sends real tasks on WhatsApp. Do them in the lab, submit, and get reviewed like a real employee.</p>
+<div class="tool2">
+<div class="card"><h3>Inbox from your AI boss, Mr. Rashid</h3><div id="so-tasks"></div></div>
+<div class="card"><h3>Today's review</h3><div class="num" id="so-score">0/3</div><p class="mut">tasks submitted</p><div id="so-review" class="log2"><p class="mut">Submit a task to get feedback.</p></div></div>
+</div>
+<p class="sample" style="margin-top:10px">Simulated company and boss.</p>
+</div></div>
+</section>
+
+<!-- DAILY CHECK -->
+<section class="view" id="v-daily-check">
+<div class="band"><div class="wrap" style="max-width:760px">
+<h1>2-minute daily check</h1>
+<p>Three questions on what you learned yesterday. Gaps are caught the same day, not at exam time.</p>
+<div id="dc" class="card"></div>
+</div></div>
+</section>
+
+<!-- COACH RADAR -->
+<section class="view" id="v-coach">
+<div class="band"><div class="wrap">
+<h1>Coach radar: who needs help today</h1>
+<p>The AI watches lab work and daily checks so one coach can give personal attention to 40 learners.</p>
+<div class="scroll"><table class="jobs stack"><thead><tr><th>Learner</th><th>Stuck on</th><th>Signal</th><th>Suggested action</th><th></th></tr></thead><tbody id="cr"></tbody></table></div>
+<p class="sample" style="margin-top:10px">Sample learners.</p>
+</div></div>
+</section>
+
+<!-- CAREERS -->
+<section class="view" id="v-careers">
+<div class="band"><div class="wrap">
+<h1>Career explorer</h1>
+<p>Real AI-era roles, the skills they need, and how close you are. Matches update as you master skills.</p>
+<label for="cx-q">Search roles</label><input id="cx-q" placeholder="Try accounts, marketing, Dubai" style="max-width:420px">
+<div class="tgrid" id="cx" style="margin-top:16px"></div>
+<p class="sample" style="margin-top:10px">Match scores use the sample learner's skill map.</p>
+</div></div>
+</section>
+
+<!-- MONEY -->
+<section class="view" id="v-money">
+<div class="band"><div class="wrap tool2">
+<div><h1>Your first salary simulator</h1><p>Practise budgeting before the real salary arrives. Move the sliders and see where the money goes.</p>
+<div class="card">
+<label for="m-sal">Monthly salary (₹)</label><input type="range" id="m-sal" min="10000" max="150000" step="1000" value="30000"><b id="m-sal-v"></b>
+<label for="m-rent">Rent and bills (₹)</label><input type="range" id="m-rent" min="0" max="60000" step="500" value="9000"><b id="m-rent-v"></b>
+<label for="m-save">Save each month (%)</label><input type="range" id="m-save" min="0" max="50" step="1" value="20"><b id="m-save-v"></b>
+<label for="m-rate">Expected yearly return (%)</label><input type="range" id="m-rate" min="0" max="12" step="0.5" value="7"><b id="m-rate-v"></b>
+</div></div>
+<div class="card big"><span class="mut">Savings after 5 years</span><div class="num" id="m-out"></div><div class="bars" id="m-bars"></div><p id="m-note" class="mut" style="margin-top:12px"></p></div>
+</div></div>
+</section>
+
+<!-- ROLEPLAY -->
+<section class="view" id="v-roleplay">
+<div class="band"><div class="wrap">
+<h1>AI role-play coach</h1>
+<p>Practise interviews, client calls and tough conversations. The AI plays the other person and scores you on clarity, confidence and politeness.</p>
+<div class="cur" role="group" aria-label="Scenario" id="rp-pick"><button aria-pressed="true" data-s="int">Job interview</button><button aria-pressed="false" data-s="cust">Angry customer</button><button aria-pressed="false" data-s="sal">Salary talk</button></div>
+<div class="chat"><div class="top" id="rp-top">Interviewer · Finance manager, Dubai</div><div class="log" id="rp-log"></div>
+<form class="send" id="rp-send" style="padding-top:12px"><input id="rp-msg" placeholder="Type your answer" aria-label="Your answer"><button class="btn" type="submit">Reply</button></form></div>
+<p id="rp-score" class="mut" style="margin-top:12px"></p>
+<p class="sample">Demo coach with scripted prompts and simple scoring.</p>
+</div></div>
+</section>
+
+<!-- PARENTS -->
+<section class="view" id="v-parents">
+<div class="band"><div class="wrap" style="max-width:760px">
+<h1>Weekly note to family</h1>
+<p>With the learner's consent, family gets one short note a week on WhatsApp, in Malayalam or English. Useful for parents working in the Gulf.</p>
+<div class="cur" role="group" aria-label="Language"><button aria-pressed="true" id="pl-en">English</button><button aria-pressed="false" id="pl-ml">മലയാളം</button></div>
+<div class="card" id="pnote"></div>
+<p class="sample" style="margin-top:10px">Sample note. Sent only if the learner turns it on.</p>
+</div></div>
+</section>
+
+<!-- WELLBEING -->
+<section class="view" id="v-wellbeing">
+<div class="band"><div class="wrap" style="max-width:760px">
+<h1>How are you this week?</h1>
+<p>An optional check-in. Your answer is private; it is never shown to employers and never affects scores.</p>
+<div class="card"><div class="moods" id="moods"><button data-m="0">Great</button><button data-m="1">Okay</button><button data-m="2">Stressed</button><button data-m="3">Struggling</button></div><p id="mood-out" style="margin:14px 0 0" aria-live="polite"></p></div>
+</div></div>
+</section>
+
+<!-- STARTUP SANDBOX -->
+<section class="view" id="v-startup">
+<div class="band"><div class="wrap tool2">
+<form class="card" id="st-form"><h1 style="font-size:34px">Startup sandbox</h1><p>Describe an idea. Three AI investors question it and score it.</p>
+<label for="st-idea">Your idea in one line</label><input id="st-idea" value="Houseboat bookings on WhatsApp for Gulf families">
+<label for="st-who">Who pays?</label><input id="st-who" value="Kerala families living in the UAE">
+<label for="st-how">How do you earn?</label><input id="st-how" value="10% commission per booking">
+<button class="btn" style="margin-top:14px" type="submit">Pitch to the AI panel</button></form>
+<div class="card" id="st-out"><h3>The panel</h3><p class="mut">Submit your pitch to hear from the investors.</p></div>
+</div></div>
+</section>
+
+<style>
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.tl{display:block;text-decoration:none;border:1.5px solid var(--line);border-radius:14px;padding:16px;background:var(--card)}.tl:hover{border-color:var(--teal)}.tl b{display:block;font-size:17px}.tl small{display:block;color:var(--mut);margin-top:4px}.tl em{font-style:normal;font-size:13px;font-weight:600;color:var(--teal)}
+.tool2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;align-items:start}
+.big .num,.num{font:800 clamp(44px,7vw,72px)/1 "Sofia Sans Condensed",sans-serif;margin:6px 0 10px}
+.q{margin-bottom:14px}.q p{font-weight:600;margin:0 0 6px}.q label{display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0}.q input{width:18px;min-height:18px;accent-color:var(--teal)}
+.task2{border-bottom:1px solid var(--line);padding:12px 0}.task2 b{display:block}.task2 .btn{min-height:40px;margin-top:8px}
+.log2 p{margin:0 0 8px;font-size:15px}
+.bars{display:grid;gap:8px;margin-top:6px}.bar{display:grid;grid-template-columns:7em minmax(0,1fr) 6.5em;gap:8px;align-items:center;font-size:14px}.bar span:last-child{text-align:right;white-space:nowrap}.bar i{display:block;height:14px;border-radius:7px;background:var(--teal)}
+.moods{display:flex;flex-wrap:wrap;gap:8px}.moods button{min-height:46px;padding:0 18px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px "Instrument Sans";cursor:pointer}.moods button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+input[type=range]{padding:0;border:0;min-height:30px;accent-color:var(--teal)}
+@media(max-width:760px){.tool2{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<style>footer{border-top:1px solid var(--line);font-size:14px}footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}</style>
+<footer class="band"><div class="wrap"><div><b>Aiingo AI Academy</b><br>Learn AI from people who actually build it.</div><div>aiingo.com<br>Kerala · Dubai</div><div><a href="#courses">Courses</a> · <a href="#tools">Tools</a> · <a href="#business">For business</a> · <a href="#checkout">Enrol</a></div></div></footer>
+
+<script src="js/app.js"></script>
+</body>
+</html>

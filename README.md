@@ -21,6 +21,7 @@ The Aii Academy website, admin console (LMS backend) and student portal. Hosted 
   - `_headers`: security headers; keeps admin and student pages out of search engines
 - `functions/api/[[path]].js`: the API (admin, student and public routes)
 - `lib/`: shared server code (`util.js`: passwords, encryption, validation; `schema.js`: database tables and starter courses)
+- `wrangler.toml`: Cloudflare Pages settings (output directory, D1 database binding)
 - `migrations/0001_init.sql`: the database schema, for reference (the API creates the tables itself)
 
 ## Brand
@@ -56,13 +57,12 @@ Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added l
 
 ## Admin backend setup (Cloudflare, one time)
 
-1. **Build settings.** In your Cloudflare Pages project, go to **Settings → Build** and set **Build output directory** to `public`. Leave the build command empty. The `functions/` folder is deployed automatically.
-2. **Database.** Go to **Storage & Databases → D1 → Create database**, and name it `aiiacademy`. Then in the Pages project open **Settings → Bindings → Add → D1 database**. Set the variable name to `DB` and pick `aiiacademy`. Add it for **Production** (and Preview if you want previews to work). The tables are created automatically on first use.
-3. **Secrets.** In **Settings → Variables and Secrets**, add two **encrypted** variables (type Secret) for Production:
+1. **Build settings and database.** `wrangler.toml` in the repo sets the build output directory (`public`) and connects the D1 database `aiiacademy` (id `4b0eb84d-ba0f-4669-81e5-214470d046c5`) as `DB`, for production and preview. Leave the build command empty. While this file exists, change bindings in the file, not in the dashboard. The tables are created automatically on first use.
+2. **Secrets.** In **Settings → Variables and Secrets**, add two **encrypted** variables (type Secret) for Production:
    - `ADMIN_SETUP_KEY`: any long password you choose. It is needed once, to create the owner account.
    - `ENCRYPTION_KEY`: a long random string (at least 32 characters). It encrypts the AI API keys stored in the database. **Never change or lose it**, or saved AI keys can no longer be read and must be added again.
-4. **Redeploy** (Deployments → Retry deployment, or push a commit), so the binding and secrets take effect.
-5. Open `https://aiiacademy.in/admin/`, enter the setup key, and create the owner account. The five courses are added with Term 1 and Term 2 and their modules (as drafts).
+3. **Redeploy** (Deployments → Retry deployment, or push a commit), so the binding and secrets take effect.
+4. Open `https://aiiacademy.in/admin/`, enter the setup key, and create the owner account. The five courses are added with Term 1 and Term 2 and their modules (as drafts).
 
 ### What the admin console does
 
@@ -91,7 +91,7 @@ Students sign in at `/student/` and see their confirmed courses, batch, publishe
 
 ```bash
 printf 'ADMIN_SETUP_KEY=dev-setup-key\nENCRYPTION_KEY=dev-encryption-key-change-me-0123456789\n' > .dev.vars
-npx wrangler pages dev public --d1 DB=aiiacademy-local
+npx wrangler pages dev
 ```
 
 Then open http://localhost:8788/admin/. `.dev.vars` and `.wrangler/` are git-ignored.

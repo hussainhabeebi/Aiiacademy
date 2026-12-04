@@ -1,0 +1,11 @@
+# Cloudflare Pages configuration for aiiacademy.in.
+# With this file, Pages takes the build output directory and the D1 binding from here.
+# Secrets (ADMIN_SETUP_KEY, ENCRYPTION_KEY) stay in the Cloudflare dashboard.
+name = "aiiacademy"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aiiacademy"
+database_id = "4b0eb84d-ba0f-4669-81e5-214470d046c5"

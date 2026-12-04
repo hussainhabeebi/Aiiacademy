@@ -133,7 +133,7 @@ function loginForm(mode = "password", pre = "") {
 const NAV = [
   ["Overview", [["dashboard", "Dashboard"]]],
   ["Learners", [["students", "Students", "pending"], ["enrolments", "Enrolments & fees"], ["batches", "Batches"]]],
-  ["Learning", [["courses", "Courses"]]],
+  ["Learning", [["courses", "Courses"], ["learning", "Learning insights"]]],
   ["Platform", [["ai", "AI & tokens", null, true], ["staff", "Staff", null, true], ["settings", "Settings"], ["audit", "Activity log", null, true]]],
 ];
 function shell(active, content) {
@@ -535,6 +535,10 @@ pages.settings = async () => {
     <form class="card" id="sf"><h2>Academy</h2><div class="grid g2" style="gap:0 14px">${f.map(([k, l]) => `<div><label for="st_${k}">${l}</label><input id="st_${k}" name="${k}" value="${esc(s[k])}"${canEdit() ? "" : " disabled"}></div>`).join("")}</div>
     <p class="hint">The public website still has its own copy of the WhatsApp number and prices. Change both until the site reads them from here.</p>
     ${canEdit() ? '<button style="margin-top:12px">Save settings</button>' : ""}</form>
+    <form class="card" id="lf"><h2>Learning</h2>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input type="checkbox" name="mastery_gate" style="width:auto;min-height:0;margin-top:3px"${s.mastery_gate === "1" ? " checked" : ""}${canEdit() ? "" : " disabled"}>
+      <span><b>Mastery learning:</b> a week's lessons open only after the student scores 80% or more in every game of the week before. Live classes, labs and checks are not affected.</span></label>
+      ${canEdit() ? '<button style="margin-top:12px">Save</button>' : ""}</form>
     <div class="card"><div class="spread"><h2 style="margin:0">Email login codes (Resend)</h2>${mail.configured ? pill("confirmed", "Connected") : '<span class="pill pending">Not set up</span>'}</div>
       <p class="small mut">Students and staff can sign in with a 6-digit code sent by email. These settings live in Cloudflare (Workers &amp; Pages → aiiacademy → Settings → Variables and secrets), not in the database.</p>
       <table><tbody>
@@ -545,9 +549,51 @@ pages.settings = async () => {
       ${canEdit() && mail.configured ? '<button id="mt" class="ghost" style="margin-top:12px">Send test email to me</button>' : ""}</div>
     <form class="card" id="pw"><h2>My password</h2><div class="grid g3"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><button style="margin-top:12px">Change password</button></form>`);
   m.querySelector("#sf").onsubmit = guard(async (e) => { e.preventDefault(); const v = {}; f.forEach(([k]) => (v[k] = e.target[k].value)); const r = await api("PUT", "/admin/settings", v); S.settings = r.settings; toast("Settings saved"); });
+  m.querySelector("#lf").onsubmit = guard(async (e) => { e.preventDefault(); const r = await api("PUT", "/admin/settings", { mastery_gate: e.target.mastery_gate.checked ? "1" : "0" }); S.settings = r.settings; toast("Saved"); });
   const mt = m.querySelector("#mt");
   if (mt) mt.onclick = guard(async () => { mt.disabled = true; try { const r = await api("POST", "/admin/mail/test"); toast(`Test email sent to ${r.to}`); } finally { mt.disabled = false; } });
   m.querySelector("#pw").onsubmit = guard(async (e) => { e.preventDefault(); await api("POST", "/admin/password", { current: p1.value, password: p2.value }); e.target.reset(); toast("Password changed"); });
+};
+
+// Coach dashboard: who is stuck, which questions the batch gets wrong, and what students say confuses them.
+pages.learning = async (q) => {
+  const qs = new URLSearchParams();
+  if (q.get("course")) qs.set("course", q.get("course"));
+  if (q.get("batch")) qs.set("batch", q.get("batch"));
+  const d = await api("GET", `/admin/learning?${qs}`);
+  const short = (t) => String(t || "").replace(/^(Week \d+|Intro) · /, "");
+  const needs = d.students.filter((x) => x.flags.length);
+  const pct = (n) => (n === null || n === undefined ? "—" : `${n}%`);
+  const bar = (n) => `<div style="background:#eee8f7;border-radius:99px;height:8px;width:90px;display:inline-block;vertical-align:middle"><div style="height:8px;border-radius:99px;width:${Math.min(100, n || 0)}%;background:${(n || 0) >= 70 ? "#1f7a3a" : (n || 0) >= 40 ? "#c98a00" : "#b3261e"}"></div></div>`;
+  const row = (x) => { const wa = (x.phone || "").replace(/[^\d]/g, ""); return `<tr class="click" data-st="${x.id}"><td>${esc(x.name)}<div class="small mut">${esc(x.batch || "No batch")} · ${esc(x.status)}</div></td>
+    <td>${x.flags.map((f) => pill("bad", f)).join(" ") || pill("ok", "On track")}</td>
+    <td class="nw">${x.lessons}/${x.totalLessons}</td><td class="nw">${pct(x.avgScore)}</td><td class="nw">${bar(x.mastery)} ${x.mastery}%</td>
+    <td class="nw">🔥 ${x.streak}<div class="small mut">${x.last ? `last ${esc(x.last)}` : "never"}</div></td><td class="nw">${x.xp}</td>
+    <td class="small">${x.weak.map(esc).join(", ") || "—"}</td><td>${wa ? `<a class="btn sm ghost" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</td></tr>`; };
+  const m = shell("learning", `<div class="top"><div><h1>Learning insights</h1><p class="small mut" style="margin:0">Progress, mastery and blind spots from the student portal's lessons, games and reviews.</p></div>
+    <div class="row"><select id="lc" aria-label="Course">${d.courses.map((c) => `<option value="${c.id}"${c.id === d.courseId ? " selected" : ""}>${esc(c.title)}</option>`).join("")}</select>
+    <select id="lb" aria-label="Batch"><option value="">All batches</option>${d.batches.map((b) => `<option value="${b.id}"${b.id === d.batchId ? " selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div></div>
+    <div class="grid g4" style="margin-bottom:16px">
+      <div class="card stat"><b>${d.students.length}</b><span>students</span></div>
+      <div class="card stat"><b>${needs.length}</b><span>need attention</span></div>
+      <div class="card stat"><b>${d.students.length ? Math.round(d.students.reduce((a, x) => a + x.mastery, 0) / d.students.length) : 0}%</b><span>average mastery</span></div>
+      <div class="card stat"><b>${d.students.filter((x) => x.daysAway !== null && x.daysAway <= 1).length}</b><span>active today or yesterday</span></div></div>
+    <h2>Students</h2><p class="small mut" style="margin-top:-6px">Mastery: how much of the course's ${d.totalCards} review questions the student has answered right at spaced intervals. Blind spots: answered wrong while marked "sure". Weak topics feed into the AI labs and tutor automatically.</p>
+    <div class="tablewrap" style="margin-bottom:18px"><table><thead><tr><th>Student</th><th>Flags</th><th>Lessons</th><th>Game score</th><th>Mastery</th><th>Streak</th><th>XP</th><th>Weak topics</th><th></th></tr></thead><tbody>
+      ${[...needs, ...d.students.filter((x) => !x.flags.length)].map(row).join("") || '<tr><td colspan="9" class="mut">No students in this course yet.</td></tr>'}</tbody></table></div>
+    <div class="grid g2" style="align-items:start">
+      <div><h2>Hardest questions</h2><p class="small mut" style="margin-top:-6px">Questions the batch gets wrong most (3+ answers). Cover these in the next live class.</p>
+        <div class="tablewrap"><table><thead><tr><th>Question</th><th class="right">Wrong</th><th class="right">Blind</th></tr></thead><tbody>
+        ${d.hardest.map((h) => `<tr><td>${esc(h.card)}<div class="small mut">${esc(short(h.lesson))}</div></td><td class="right nw">${h.wrongRate}%<div class="small mut">${h.wrong}/${h.right + h.wrong}</div></td><td class="right">${h.blind || ""}</td></tr>`).join("") || '<tr><td colspan="3" class="mut">Not enough answers yet.</td></tr>'}</tbody></table></div></div>
+      <div><h2>What students say confuses them</h2><p class="small mut" style="margin-top:-6px">From the weekly reflection.</p>
+        ${d.reflections.map((r) => `<div class="card" style="padding:12px;margin-bottom:8px"><div class="spread"><b>${esc(r.name)}</b><span class="small mut">${esc(short(r.week_key))} · ${when(r.at)}</span></div>
+          ${r.confused ? `<p style="margin:6px 0"><span class="mut small">Confused:</span> ${esc(r.confused)}</p>` : ""}${r.learned ? `<p class="small" style="margin:4px 0"><span class="mut">Learned:</span> ${esc(r.learned)}</p>` : ""}${r.apply ? `<p class="small" style="margin:4px 0"><span class="mut">Will use it:</span> ${esc(r.apply)}</p>` : ""}</div>`).join("") || '<p class="mut small">No reflections yet.</p>'}</div></div>
+    <h2 style="margin-top:8px">Lessons</h2><div class="tablewrap"><table><thead><tr><th>Lesson</th><th class="right">Finished by</th><th class="right">Avg game score</th></tr></thead><tbody>
+      ${d.lessons.map((l) => `<tr><td>${esc(l.title)}</td><td class="right">${l.done}</td><td class="right">${pct(l.avgScore)}</td></tr>`).join("")}</tbody></table></div>`);
+  const go = () => { location.hash = `#/learning?course=${m.querySelector("#lc").value}${m.querySelector("#lb").value ? `&batch=${m.querySelector("#lb").value}` : ""}`; };
+  m.querySelector("#lc").onchange = () => { m.querySelector("#lb").value = ""; go(); };
+  m.querySelector("#lb").onchange = go;
+  m.querySelectorAll("[data-st]").forEach((r) => (r.onclick = (ev) => { if (!ev.target.closest("a")) location.hash = `#/student/${r.dataset.st}`; }));
 };
 
 pages.audit = async () => {

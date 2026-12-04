@@ -175,11 +175,53 @@ button.light{background:#fff;color:#7a1f00;border-color:#fff}button.ghost.light{
 .accs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .acc{background:#fff;color:var(--brand);border-color:#fff;border-radius:99px;cursor:grab}.acc.sel{background:var(--gold);border-color:var(--gold);color:#2a1400;transform:translateY(-2px)}
 .shake{animation:shake .4s}@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
-.player .game{color:#fff}
+.player .game{color:#fff}.game>*{flex-shrink:0}
 .xpt{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:90;background:var(--gold);color:#2a1400;font:700 20px "Outfit",sans-serif;padding:10px 20px;border-radius:99px;box-shadow:0 10px 30px rgba(0,0,0,.25);animation:xp 2.6s ease-out forwards;pointer-events:none}
 @keyframes xp{0%{opacity:0;transform:translate(-50%,20px) scale(.8)}12%{opacity:1;transform:translate(-50%,0) scale(1.05)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}
 .cf{position:absolute;bottom:30%;width:9px;height:14px;border-radius:2px;animation:cf 1.2s ease-out forwards;pointer-events:none}
 @keyframes cf{to{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
+/* learning science: streak warning, goal gradient, inbox, reflection, leaderboard */
+.streakwarn{background:#fff4e5;border:1px solid #ffd08a;color:#6b3a00;border-radius:14px;padding:12px 14px;margin-bottom:14px;line-height:1.45}
+.goal{margin:12px 0 0;padding-top:10px;border-top:1px dashed var(--line);font-size:14px}
+.card.inbox{border-left:4px solid #0f766e}.card.refl{border-left:4px solid #a21caf}
+.gatemsg{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px}
+.board{list-style:none;padding:0;margin:10px 0 0}.board li{display:flex;gap:10px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}
+.board .rk{width:28px;text-align:center;font-weight:700}.board .nm{flex:1}.board li.me-row{background:var(--soft);border-radius:10px}
+/* guess first, confidence, worked/faded, spot the mistake */
+.sc.guess{background:linear-gradient(160deg,#0f766e,#083d39)}
+.gopts{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}.gopts button{flex:1 1 40%;justify-content:center;white-space:normal}
+button.ghost.light.picked{background:#fff;color:#083d39}
+.conf{width:100%;display:flex;flex-direction:column;gap:8px;align-items:center}.conf>div{display:flex;gap:8px;width:100%}
+.conf .cf-b{flex:1;background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.55);color:#fff;justify-content:center;min-height:48px}
+.conf .cf-b:hover,.conf .cf-b:focus-visible{background:#fff;color:var(--brand)}
+.mode{text-align:center;margin:0;font-weight:600;background:rgba(255,255,255,.14);border-radius:99px;padding:6px 12px;align-self:center;font-size:14px}
+.slot.fixed{cursor:default}
+.bonus{display:block;font:700 12.5px "Instrument Sans",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);margin-bottom:4px}
+.ledger{background:#fff;color:var(--ink);border-radius:16px;overflow:hidden;font-size:14.5px}
+.lr{display:grid;gap:6px;width:100%;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:#fff;color:inherit;text-align:left;border-radius:0;min-height:0;font-weight:500}
+.lr{white-space:normal;line-height:1.35;align-items:start}.lr span{overflow-wrap:anywhere;min-width:0}.lh{font-weight:700;background:#f4f0fb;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+button.lr:hover:not(:disabled){background:#faf5ff}button.lr:disabled{opacity:1;cursor:default}
+.lr.picked{outline:3px solid var(--gold);outline-offset:-3px}.lr.wrongrow{background:#fee2e2}.lr.missrow{background:#f1f5f9;text-decoration:line-through}
+/* explain it, AI questions */
+.explain{width:100%;text-align:left;background:rgba(255,255,255,.14);border-radius:16px;padding:14px;margin:12px 0 4px}
+.explain .q{margin:0 0 8px;font-weight:600}.explain textarea{width:100%;color:var(--ink)}.explain .kick{margin-bottom:6px}
+.explain .model{background:#fff;color:var(--ink);border-radius:12px;padding:10px 12px;margin:10px 0 0}
+.rbtns.row2{flex-direction:row;width:100%;margin-top:8px}.rbtns.row2 button{flex:1;white-space:normal}
+.xpt.gift{background:#a21caf;color:#fff;top:28%}
+/* profile */
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.bd{border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center;opacity:.45;filter:grayscale(1)}
+.bd span{font-size:30px;display:block}.bd b{display:block;font-size:14px}.bd small{color:var(--mut);font-size:12px}
+.bd.got{opacity:1;filter:none;background:#fffbeb;border-color:#fcd34d}
+.skw h4{margin:14px 0 6px;font-size:14px;color:var(--mut)}
+.sk{display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 44px;gap:10px;align-items:center;padding:4px 0;font-size:14px}
+.skbar{height:10px;background:#eee8f7;border-radius:99px;overflow:hidden}.skbar i{display:block;height:100%;border-radius:99px}
+.skbar .hi{background:#22c55e}.skbar .mid{background:var(--gold)}.skbar .lo{background:#f87171}.sk b{text-align:right}
+.port{list-style:none;padding:0;margin:0}.port li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rf{border-top:1px solid var(--line);padding:10px 0}.rf p{margin:4px 0}
+.tog{display:flex;gap:10px;align-items:flex-start;cursor:pointer}.tog input{width:auto;margin-top:3px}
+.reflc{background:linear-gradient(160deg,#6d28d9,#2e0a6b);justify-content:flex-start}.reflc label{color:#fff;margin-top:10px}.reflc textarea{width:100%}
+@media (max-width:560px){.sk{grid-template-columns:minmax(0,1fr) 70px 40px}.rbtns.row2{flex-direction:column}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>

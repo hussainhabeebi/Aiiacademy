@@ -81,6 +81,24 @@ The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 
 - **XP**: lesson 10 (+2 per correct answer, up to 6), live class 20, AI lab or task 30, AI check 15, project 100, daily practice 5 + 2 per correct answer (once a day). Students mark live classes, labs and checks done themselves. Progress is kept by module title, so reloading the curriculum keeps it.
 - **Ask Aii**: a floating tutor on every screen that knows the lesson the student is on, with quick buttons (explain simply, shop example, Malayalam, quiz me). It uses the mentor model, the same daily message limit and monthly budget as the labs, and opens for students with a confirmed enrolment (or full access). It never sees lab, task or check briefs, so it can't hand out answers.
 
+### Learning science built into the portal
+
+- **Spaced repetition**: every game question is a review card in Leitner boxes (wrong → back tomorrow; right → 3, 7, 14, then 30 days; a right answer marked "guessing" doesn't move up). Daily practice serves due cards first, mixed across lessons (interleaving), and Today has a "Review my weak cards" button.
+- **Confidence rating**: after each answer the student taps Sure / Not sure / Guessing. Wrong while sure is a **blind spot**: it comes back first and is flagged to the coach.
+- **Worked example → faded steps**: in journal-entry games the first entry is shown solved, the second has the debit filled in, then the student does whole entries.
+- **Guess first** (productive failure): a no-score question before the lesson; the result screen says whether the guess was right.
+- **Spot the mistake**: 11 lessons end with a bonus challenge (a ledger with one wrong line). Edit them in the module's play JSON (`challenge`).
+- **Explain it in your own words** after each lesson: compare with the model answer, or "Ask Aii to check" for AI feedback. Ask Aii also has **Let me teach you** (the AI plays a confused beginner) and answers in a Socratic way.
+- **AI-made questions**: "5 new AI questions like these" writes fresh situations for a lesson's game (validated before they're shown; not saved as review cards).
+- **Adaptive AI**: Ask Aii, the AI labs and Rahim's inbox receive the student's weak and strong lessons and pitch tasks accordingly.
+- **Rahim's inbox**: a daily job simulation; Rahim sends a realistic request with data and a deadline, pushes back, then scores the work.
+- **Mastery learning** (off by default; Admin → Settings → Learning): Week N lessons open only after 80%+ (5 of 6) in every game of the week before.
+- **Motivation**: streak warning on days without study and one **streak freeze** per week, "N items left to finish Week X", surprise bonus XP, badges, a skill map, a portfolio of finished labs and projects, and an opt-in weekly **batch leaderboard** (first name and initial only).
+- **Weekly reflection** (+10 XP) when a week's lessons are done: learned, still confused, where I'll use it.
+- **Admin → Learning insights**: per student lessons, game score, mastery, streak, blind spots, weak topics and flags (inactive, struggling, blind spots) with a WhatsApp button; the batch's hardest questions; what students say confuses them; lesson completion.
+
+After deploying, press **Load full curriculum** on the course once to add the spot-the-mistake challenges.
+
 ### Email login codes (Resend)
 
 Students and staff can sign in with a 6-digit code sent to their email (password login still works). Email is configured at worker level, not in the database:

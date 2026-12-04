@@ -9,8 +9,8 @@ import {
 } from "../../lib/util.js";
 import { SCHEMA, MIGRATIONS, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
 import { CURRICULA } from "../../lib/curriculum/acc.js";
-import { aiLabReply, monthUsage } from "../../lib/ailab.js";
-import { checkPlay } from "../../lib/play.js";
+import { aiLabReply, aiCall, monthUsage } from "../../lib/ailab.js";
+import { checkPlay, playCards } from "../../lib/play.js";
 import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
 
 const ADMIN_COOKIE = "aii_admin";
@@ -802,11 +802,15 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
         FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id`, e.locked ? 1 : 0, e.locked ? 1 : 0, t.id);
     }
     const done = new Set((await all(ctx.db, "SELECT module_key FROM progress WHERE student_id=? AND course_id=?", ctx.student.id, e.course_id)).map((r) => r.module_key));
+    const scores = new Map((await all(ctx.db, "SELECT module_key,score FROM progress WHERE student_id=? AND course_id=?", ctx.student.id, e.course_id)).map((r) => [r.module_key, r.score]));
     for (const t of terms) for (const m of t.modules) {
       m.done = done.has(m.title);
+      m.score = scores.has(m.title) ? scores.get(m.title) : null;
       try { m.play = m.play ? JSON.parse(m.play) : null; } catch { m.play = null; }
     }
     e.terms = terms;
+    e.cards = await all(ctx.db, "SELECT card_key AS k,lesson_key AS l,box,due,right_n AS r,wrong_n AS w,blind FROM card_state WHERE student_id=? AND course_id=?", ctx.student.id, e.course_id);
+    e.reflections = await all(ctx.db, "SELECT week_key,learned,confused,apply,at FROM reflections WHERE student_id=? AND course_id=? ORDER BY at", ctx.student.id, e.course_id);
   }
   let catalog = [];
   if (!enrolments.length) {
@@ -814,8 +818,9 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
   }
   const s = await getSettings(ctx.db);
   const aiLabs = s.ai_mentor_enabled === "1";
-  return json({ student: ctx.student, enrolments, catalog, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs,
-    aiTutor: aiLabs && enrolments.some((e) => e.course_id && !e.locked), stats: await studentStats(ctx.db, ctx.student.id) });
+  const me = await one(ctx.db, "SELECT leaderboard FROM students WHERE id=?", ctx.student.id);
+  return json({ student: { ...ctx.student, leaderboard: !!(me && me.leaderboard) }, enrolments, catalog, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs,
+    aiTutor: aiLabs && enrolments.some((e) => e.course_id && !e.locked), masteryGate: s.mastery_gate === "1", today: today(), stats: await studentStats(ctx.db, ctx.student.id) });
 });
 // ---------------------------------------------------------------- progress, XP and streaks
 const XP = { lesson: 10, live: 20, lab: 30, task: 30, check: 15, project: 100 };
@@ -829,12 +834,24 @@ async function studentStats(db, sid) {
   const days = await all(db, "SELECT day,xp,practice FROM activity WHERE student_id=? ORDER BY day DESC LIMIT 400", sid);
   const total = await one(db, "SELECT COALESCE(SUM(xp),0) AS xp FROM activity WHERE student_id=?", sid);
   const set = new Set(days.map((d) => d.day));
+  const iso = (x) => x.toISOString().slice(0, 10);
+  const weekOf = (x) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() - ((y.getUTCDay() + 6) % 7)); return iso(y); }; // Monday
   const d = new Date(today() + "T00:00:00Z");
   if (!set.has(today())) d.setUTCDate(d.getUTCDate() - 1); // a streak stays alive until the end of today
+  // A streak freeze: one missed day a week (Monday to Sunday) doesn't break the streak.
   let streak = 0;
-  while (set.has(d.toISOString().slice(0, 10))) { streak++; d.setUTCDate(d.getUTCDate() - 1); }
+  const frozen = new Set();
+  for (let guard = 0; guard < 800; guard++) {
+    if (set.has(iso(d))) { streak++; d.setUTCDate(d.getUTCDate() - 1); continue; }
+    const prev = new Date(d); prev.setUTCDate(prev.getUTCDate() - 1);
+    if (streak > 0 && !frozen.has(weekOf(d)) && set.has(iso(prev))) { frozen.add(weekOf(d)); d.setUTCDate(d.getUTCDate() - 1); continue; }
+    break;
+  }
+  let best = 0, run = 0, prevDay = null;
+  for (const x of [...days].reverse()) { run = prevDay && Date.parse(x.day) - Date.parse(prevDay) === 864e5 ? run + 1 : 1; best = Math.max(best, run); prevDay = x.day; }
   const t = days.find((x) => x.day === today());
-  return { xp: total.xp, streak, activeToday: !!t, practiceToday: !!(t && t.practice) };
+  const weekXp = days.filter((x) => x.day > iso(new Date(Date.parse(today()) - 7 * 864e5))).reduce((a, x) => a + x.xp, 0);
+  return { xp: total.xp, weekXp, best: Math.max(best, streak), streak, activeToday: !!t, practiceToday: !!(t && t.practice), freezeLeft: !frozen.has(weekOf(new Date(today() + "T00:00:00Z"))) };
 }
 // The module, its course, and whether this student has it fully open (confirmed term or full access) or only previews it.
 async function studentModule(ctx, id) {
@@ -854,10 +871,13 @@ route("POST", "/api/student/progress/:id", { student: true }, async (ctx) => {
   const score = num(ctx.body.score, { min: 0, max: 20, name: "score" });
   const r = await run(ctx.db, "INSERT OR IGNORE INTO progress (student_id,course_id,module_key,score,done_at) VALUES (?,?,?,?,?)",
     ctx.student.id, m.course_id, m.title, score, now());
-  const gained = r.meta.changes ? (XP[m.kind] || 10) + (m.kind === "lesson" ? 2 * Math.min(score, 6) : 0) : 0;
+  let gained = r.meta.changes ? (XP[m.kind] || 10) + (m.kind === "lesson" ? 2 * Math.min(score, 6) : 0) : 0;
+  // Variable reward: sometimes a surprise bonus for finishing something new.
+  const bonus = r.meta.changes && Math.random() < 1 / 6 ? 5 + Math.floor(Math.random() * 11) : 0;
+  gained += bonus;
   if (!r.meta.changes) await run(ctx.db, "UPDATE progress SET score=MAX(COALESCE(score,0),?) WHERE student_id=? AND course_id=? AND module_key=?", score, ctx.student.id, m.course_id, m.title);
   await addActivity(ctx.db, ctx.student.id, gained);
-  return json({ ok: true, gained, stats: await studentStats(ctx.db, ctx.student.id) });
+  return json({ ok: true, gained, bonus, stats: await studentStats(ctx.db, ctx.student.id) });
 });
 // Daily 5-minute practice: XP once a day.
 route("POST", "/api/student/practice", { student: true }, async (ctx) => {
@@ -880,10 +900,203 @@ route("POST", "/api/student/tutor", { student: true }, async (ctx) => {
     if (!c) throw new HttpError(403, "Ask Aii unlocks when your enrolment is confirmed.");
     m = { ...c, title: c.course, kind: "course", term: "", content: "" };
   }
+  m.profile = await learnerProfile(ctx.db, ctx.student.id, m.course_id);
   const reply = await aiLabReply(ctx, m, ctx.body.messages, "tutor");
   await addActivity(ctx.db, ctx.student.id);
   return json(reply);
 });
+// ---------------------------------------------------------------- coach dashboard: learning analytics
+route("GET", "/api/admin/learning", ANY_STAFF, async (ctx) => {
+  const courses = await all(ctx.db, "SELECT id,title FROM courses ORDER BY sort,id");
+  const courseId = Number(ctx.url.searchParams.get("course")) || (courses[0] && courses[0].id);
+  const batchId = Number(ctx.url.searchParams.get("batch")) || null;
+  if (!courseId) return json({ courses, batches: [], students: [], hardest: [], lessons: [], reflections: [] });
+  const batches = await all(ctx.db, "SELECT id,name FROM batches WHERE course_id=? ORDER BY id DESC", courseId);
+  const lessonMods = await all(ctx.db, `SELECT m.title, m.play FROM modules m JOIN terms t ON t.id=m.term_id WHERE t.course_id=? AND m.status='published' AND m.kind='lesson' ORDER BY t.number, m.sort`, courseId);
+  let totalCards = 0;
+  for (const m of lessonMods) { try { totalCards += playCards(JSON.parse(m.play || "null")).length; } catch {} }
+  const studs = await all(ctx.db, `SELECT DISTINCT s.id, s.name, s.email, s.phone, e.status, b.name AS batch FROM enrolments e JOIN students s ON s.id=e.student_id LEFT JOIN batches b ON b.id=e.batch_id
+    WHERE e.course_id=? AND e.status!='cancelled' AND (? IS NULL OR e.batch_id=?) ORDER BY s.name`, courseId, batchId, batchId);
+  const ids = studs.map((x) => x.id);
+  const inList = ids.length ? ids.join(",") : "0"; // integers from the database
+  const progress = await all(ctx.db, `SELECT p.student_id, p.module_key, p.score FROM progress p WHERE p.course_id=? AND p.student_id IN (${inList})`, courseId);
+  const cards = await all(ctx.db, `SELECT student_id, card_key, lesson_key, box, right_n, wrong_n, blind FROM card_state WHERE course_id=? AND student_id IN (${inList})`, courseId);
+  const lastDay = await all(ctx.db, `SELECT student_id, MAX(day) AS day FROM activity WHERE student_id IN (${inList}) GROUP BY student_id`);
+  const lessonSet = new Set(lessonMods.map((m) => m.title));
+  const day = today();
+  const students = [];
+  for (const st of studs) {
+    const pr = progress.filter((x) => x.student_id === st.id && lessonSet.has(x.module_key));
+    const cs = cards.filter((x) => x.student_id === st.id);
+    const stats = await studentStats(ctx.db, st.id);
+    const last = (lastDay.find((x) => x.student_id === st.id) || {}).day || null;
+    const daysAway = last ? Math.round((Date.parse(day) - Date.parse(last)) / 864e5) : null;
+    const avgScore = pr.length ? Math.round((pr.reduce((a, x) => a + (x.score || 0), 0) / pr.length / 6) * 100) : null;
+    const mastery = totalCards ? Math.round((cs.reduce((a, x) => a + Math.min(x.box - 1, 2) / 2, 0) / totalCards) * 100) : 0;
+    const byLesson = {};
+    for (const c of cs) { const b = (byLesson[c.lesson_key] ||= { n: 0, box: 0, blind: 0 }); b.n++; b.box += c.box; b.blind += c.blind; }
+    const weak = Object.entries(byLesson).filter(([, v]) => v.box / v.n < 1.8 || v.blind).map(([k]) => k.replace(/^(Week \d+|Intro) · /, ""));
+    const flags = [];
+    if (daysAway === null) flags.push("Not started");
+    else if (daysAway >= 3) flags.push(`Away ${daysAway} days`);
+    if (avgScore !== null && avgScore < 50 && pr.length >= 2) flags.push("Low game scores");
+    const blind = cs.reduce((a, x) => a + x.blind, 0);
+    if (blind >= 3) flags.push(`${blind} blind spots`);
+    students.push({ id: st.id, name: st.name, phone: st.phone, status: st.status, batch: st.batch, xp: stats.xp, streak: stats.streak, last, daysAway,
+      lessons: pr.length, totalLessons: lessonMods.length, avgScore, mastery, blind, weak: weak.slice(0, 5), flags });
+  }
+  const agg = {};
+  for (const c of cards) { const a = (agg[c.card_key] ||= { card: c.card_key, lesson: c.lesson_key, right: 0, wrong: 0, students: 0, blind: 0 }); a.right += c.right_n; a.wrong += c.wrong_n; a.students++; a.blind += c.blind; }
+  const hardest = Object.values(agg).filter((a) => a.right + a.wrong >= 3).map((a) => ({ ...a, wrongRate: Math.round((a.wrong / (a.right + a.wrong)) * 100) }))
+    .sort((a, b) => b.wrongRate - a.wrongRate || b.wrong - a.wrong).slice(0, 15);
+  const lessons = lessonMods.map((m) => {
+    const pr = progress.filter((x) => x.module_key === m.title);
+    return { title: m.title, done: pr.length, avgScore: pr.length ? Math.round((pr.reduce((a, x) => a + (x.score || 0), 0) / pr.length / 6) * 100) : null };
+  });
+  const reflections = await all(ctx.db, `SELECT r.week_key, r.learned, r.confused, r.apply, r.at, s.name FROM reflections r JOIN students s ON s.id=r.student_id
+    WHERE r.course_id=? AND r.student_id IN (${inList}) ORDER BY r.at DESC LIMIT 30`, courseId);
+  return json({ courses, batches, courseId, batchId, students, hardest, lessons, reflections, totalCards });
+});
+
+// ---------------------------------------------------------------- spaced repetition (Leitner boxes)
+// Every game question is a card. Right moves it up a box (reviewed later), wrong sends it back to box 1 (tomorrow).
+// A right answer marked "guess" stays where it is. Wrong but "sure" is a blind spot, reviewed first.
+const BOX_DAYS = [0, 1, 3, 7, 14, 30];
+const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+route("POST", "/api/student/answers", { student: true }, async (ctx) => {
+  const list = Array.isArray(ctx.body.answers) ? ctx.body.answers.slice(0, 40) : [];
+  if (!list.length) throw new HttpError(400, "No answers");
+  const mods = new Map();
+  const stmts = [];
+  const day = today();
+  for (const a of list) {
+    const id = num(a.module_id, { min: 1, name: "module" });
+    if (!mods.has(id)) {
+      const { m } = await studentModule(ctx, id);
+      const row = await one(ctx.db, "SELECT play FROM modules WHERE id=?", id);
+      let keys = [];
+      try { keys = playCards(JSON.parse(row.play || "null")); } catch {}
+      mods.set(id, { m, keys: new Set(keys) });
+    }
+    const { m, keys } = mods.get(id);
+    const key = String(a.key || "").slice(0, 300);
+    if (!keys.has(key)) continue; // only the lesson's own questions
+    const right = a.correct === true, conf = ["sure", "unsure", "guess"].includes(a.conf) ? a.conf : null;
+    const old = await one(ctx.db, "SELECT box,blind FROM card_state WHERE student_id=? AND course_id=? AND card_key=?", ctx.student.id, m.course_id, key);
+    const box = !right ? 1 : conf === "guess" ? Math.max(1, old ? old.box : 1) : Math.min(5, (old ? old.box : 1) + 1);
+    const blind = !right && conf === "sure" ? 1 : right ? 0 : old ? old.blind : 0;
+    stmts.push(ctx.db.prepare(`INSERT INTO card_state (student_id,course_id,card_key,lesson_key,box,due,right_n,wrong_n,conf,blind,last_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(student_id,course_id,card_key) DO UPDATE SET lesson_key=excluded.lesson_key, box=excluded.box, due=excluded.due,
+        right_n=right_n+excluded.right_n, wrong_n=wrong_n+excluded.wrong_n, conf=excluded.conf, blind=excluded.blind, last_at=excluded.last_at`)
+      .bind(ctx.student.id, m.course_id, key, m.title, box, addDays(day, BOX_DAYS[box]), right ? 1 : 0, right ? 0 : 1, conf, blind, now()));
+  }
+  if (stmts.length) await ctx.db.batch(stmts);
+  await addActivity(ctx.db, ctx.student.id);
+  return json({ ok: true, saved: stmts.length });
+});
+// Strong and weak lessons from the review cards, for the AI labs and tutor.
+async function learnerProfile(db, sid, courseId) {
+  const rows = await all(db, `SELECT lesson_key, AVG(box) AS box, SUM(wrong_n) AS w, SUM(right_n) AS r, SUM(blind) AS blind
+    FROM card_state WHERE student_id=? AND course_id=? GROUP BY lesson_key`, sid, courseId);
+  if (!rows.length) return "";
+  const name = (k) => k.replace(/^(Week \d+|Intro) · /, "");
+  const weak = rows.filter((x) => x.box < 1.8 || x.blind > 0).map((x) => name(x.lesson_key) + (x.blind ? " (confidently wrong at times)" : ""));
+  const strong = rows.filter((x) => x.box >= 3 && !x.blind).map((x) => name(x.lesson_key));
+  return [weak.length ? `Weak: ${weak.slice(0, 8).join("; ")}` : "", strong.length ? `Strong: ${strong.slice(0, 8).join("; ")}` : ""].filter(Boolean).join("\n");
+}
+
+// ---------------------------------------------------------------- weekly reflection, leaderboard, settings
+route("POST", "/api/student/reflection", { student: true }, async (ctx) => {
+  const courseId = num(ctx.body.course_id, { min: 1, name: "course" });
+  const e = await one(ctx.db, "SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND status!='cancelled'", ctx.student.id, courseId);
+  if (!e) throw new HttpError(403, "Not your course");
+  const week = str(ctx.body.week_key, { required: true, max: 40, name: "week" });
+  const f = { learned: str(ctx.body.learned, { max: 1000 }), confused: str(ctx.body.confused, { max: 1000 }), apply: str(ctx.body.apply, { max: 1000 }) };
+  if (!f.learned && !f.confused && !f.apply) throw new HttpError(400, "Write at least one line");
+  const r = await run(ctx.db, "INSERT OR IGNORE INTO reflections (student_id,course_id,week_key,learned,confused,apply,at) VALUES (?,?,?,?,?,?,?)",
+    ctx.student.id, courseId, week, f.learned, f.confused, f.apply, now());
+  if (!r.meta.changes) await run(ctx.db, "UPDATE reflections SET learned=?,confused=?,apply=?,at=? WHERE student_id=? AND course_id=? AND week_key=?",
+    f.learned, f.confused, f.apply, now(), ctx.student.id, courseId, week);
+  const gained = r.meta.changes ? 10 : 0;
+  await addActivity(ctx.db, ctx.student.id, gained);
+  return json({ ok: true, gained, stats: await studentStats(ctx.db, ctx.student.id) });
+});
+route("POST", "/api/student/settings", { student: true }, async (ctx) => {
+  await run(ctx.db, "UPDATE students SET leaderboard=? WHERE id=?", ctx.body.leaderboard ? 1 : 0, ctx.student.id);
+  return json({ ok: true });
+});
+// This week's XP among classmates who opted in: the same batch, or the same course when there is no batch.
+route("GET", "/api/student/leaderboard", { student: true }, async (ctx) => {
+  const e = await one(ctx.db, "SELECT course_id,batch_id FROM enrolments WHERE student_id=? AND status IN ('confirmed','completed','pending') AND course_id IS NOT NULL ORDER BY (status='pending'), id LIMIT 1", ctx.student.id);
+  if (!e) return json({ rows: [], scope: "" });
+  const since = addDays(today(), -6);
+  const rows = await all(ctx.db, `SELECT s.id, s.name, COALESCE((SELECT SUM(xp) FROM activity a WHERE a.student_id=s.id AND a.day>=?),0) AS xp
+    FROM students s WHERE s.leaderboard=1 AND s.id IN (SELECT student_id FROM enrolments WHERE status!='cancelled' AND course_id=? AND (? IS NULL OR batch_id=?))
+    ORDER BY xp DESC, s.name LIMIT 50`, since, e.course_id, e.batch_id, e.batch_id);
+  const short = (n) => { const p = String(n).trim().split(/\s+/); return p[0] + (p.length > 1 ? ` ${p[p.length - 1][0].toUpperCase()}.` : ""); };
+  return json({ scope: e.batch_id ? "batch" : "course", rows: rows.slice(0, 10).map((r, i) => ({ rank: i + 1, name: short(r.name), xp: r.xp, me: r.id === ctx.student.id })),
+    myRank: rows.findIndex((r) => r.id === ctx.student.id) + 1 || null });
+});
+
+// ---------------------------------------------------------------- Rahim's inbox (AI job simulation)
+// A daily message from the AI boss about the week the learner is on, with sample data and a deadline.
+route("POST", "/api/student/inbox", { student: true }, async (ctx) => {
+  const e = await one(ctx.db, `SELECT e.course_id, c.title AS course FROM enrolments e JOIN courses c ON c.id=e.course_id
+    WHERE e.student_id=? AND (e.status IN ('confirmed','completed') OR (e.full_access=1 AND e.status!='cancelled')) ORDER BY e.id LIMIT 1`, ctx.student.id);
+  if (!e) throw new HttpError(403, "Rahim's inbox opens when your enrolment is confirmed.");
+  const done = await all(ctx.db, "SELECT module_key FROM progress WHERE student_id=? AND course_id=? AND module_key LIKE 'Week %' ORDER BY done_at DESC LIMIT 6", ctx.student.id, e.course_id);
+  const topics = done.map((d) => d.module_key).join("; ") || "Week 1 · What accounting is and why it matters";
+  const m = {
+    kind: "task", course: e.course, term: "", title: "Rahim's inbox (daily job simulation)", summary: "",
+    content: [
+      "Lab company: Al Noor Trading (general trading, Dubai, VAT registered) with an India branch, Noor Traders, Kochi (GST registered). You are Rahim, the owner, and the learner is your new accounts assistant.",
+      `Base today's work on what the learner has studied recently: ${topics}.`,
+      "Start by sending ONE realistic message as Rahim, written like a real WhatsApp or email from a busy owner: a concrete request with sample data (a few bills, bank lines, an invoice, a customer query or a small report), and a deadline (e.g. 'before 4 pm'). Sometimes include a small problem to notice (a duplicate, a wrong VAT amount, a personal expense).",
+      "Then react like a real boss: ask a follow-up, push back once if the answer is vague, and accept good work. Stay in character as Rahim; keep it short.",
+      "After 3 to 5 exchanges, step out of character and give a short review: a score out of 10, what was done well, and one thing to improve.",
+    ].join("\n"),
+  };
+  m.profile = await learnerProfile(ctx.db, ctx.student.id, e.course_id);
+  const reply = await aiLabReply(ctx, m, ctx.body.messages);
+  await addActivity(ctx.db, ctx.student.id);
+  return json(reply);
+});
+
+// ---------------------------------------------------------------- AI-made practice questions
+// "5 new questions like this": AI writes fresh sort items or journal entries for a lesson the student has played.
+route("POST", "/api/student/variations/:id", { student: true }, async (ctx) => {
+  const { m, open } = await studentModule(ctx, ctx.params.id);
+  if (!open) throw new HttpError(403, "New AI questions unlock when your enrolment is confirmed.");
+  const row = await one(ctx.db, "SELECT play FROM modules WHERE id=?", m.id);
+  let play = null;
+  try { play = JSON.parse(row.play || "null"); } catch {}
+  const g = play && play.game;
+  if (!g) throw new HttpError(400, "This lesson has no game");
+  const example = g.type === "sort"
+    ? `{"type":"sort","prompt":${JSON.stringify(g.prompt)},"left":${JSON.stringify(g.left)},"right":${JSON.stringify(g.right)},"items":[["text","L","why"], ...5 items]}`
+    : `{"type":"entry","prompt":${JSON.stringify(g.prompt)},"rounds":[{"event":"...","amount":"AED 1,000","accounts":["4 accounts, including dr and cr"],"dr":"...","cr":"...","why":"..."}, ...3 rounds]}`;
+  const r = await aiCall(ctx, (s) => ({
+    model: s.ai_model_grader || s.ai_model_mentor || "claude-haiku-5-5",
+    maxTokens: 2000,
+    system: `You write practice questions for an accounting course for learners in Kerala and the UAE. Lesson: ${m.title}. ${m.summary || ""}
+Lesson notes:
+${(m.content || "").slice(0, 3000)}
+
+Existing game (don't repeat its items):
+${JSON.stringify(g).slice(0, 3000)}
+
+Write NEW questions of the same kind, testing the same ideas with different, realistic situations at Al Noor Trading (Dubai, AED, 5% VAT) or Noor Traders (Kochi, INR, GST). Be strictly correct: double-check each answer. Keep the same labels. Each "why" is one short sentence. Reply with only a JSON object in this shape, nothing else:
+${example}`,
+    messages: [{ role: "user", content: "Write the new questions now." }],
+  }));
+  const raw = (r.text || "").replace(/^[^{]*/, "").replace(/[^}]*$/, "");
+  let game;
+  try { game = JSON.parse(checkPlay({ game: JSON.parse(raw) })).game; } catch { throw new HttpError(502, "The AI's questions didn't come out right. Try again."); }
+  if (g.type === "sort" && (game.left !== g.left || game.right !== g.right)) { game.left = g.left; game.right = g.right; }
+  await addActivity(ctx.db, ctx.student.id);
+  return json({ game, left: r.left });
+});
+
 // AI live lab: the student chats with the AI that runs the module's lab, check or task brief.
 route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
   const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course
@@ -893,6 +1106,7 @@ route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
       (status IN ('confirmed','completed') AND (term_number=0 OR term_number=?)) OR (full_access=1 AND status!='cancelled'))`,
     ctx.student.id, m.course_id, m.term_number);
   if (!enrolled) throw new HttpError(403, "This lab is not part of your enrolment");
+  m.profile = await learnerProfile(ctx.db, ctx.student.id, m.course_id);
   const reply = await aiLabReply(ctx, m, ctx.body.messages);
   await addActivity(ctx.db, ctx.student.id);
   return json(reply);

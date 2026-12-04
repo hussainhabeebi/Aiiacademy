@@ -1,6 +1,6 @@
 -- Aii Academy schema. The API creates these tables automatically; this file is for reference or manual setup.
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL DEFAULT 'admin', pass_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, last_login TEXT);
-CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE, phone TEXT, country TEXT, tax_id TEXT, status TEXT NOT NULL DEFAULT 'pending', pass_hash TEXT, notes TEXT, created_at TEXT NOT NULL, approved_at TEXT, last_login TEXT);
+CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE, phone TEXT, country TEXT, tax_id TEXT, status TEXT NOT NULL DEFAULT 'pending', pass_hash TEXT, notes TEXT, created_at TEXT NOT NULL, approved_at TEXT, last_login TEXT, leaderboard INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts (k TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(k, at);
@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS ai_usage (month TEXT PRIMARY KEY, requests INTEGER NO
 CREATE TABLE IF NOT EXISTS ai_student_daily (student_id INTEGER NOT NULL, day TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (student_id, day));
 CREATE TABLE IF NOT EXISTS progress (student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, module_key TEXT NOT NULL, score INTEGER, done_at TEXT NOT NULL, PRIMARY KEY (student_id, course_id, module_key));
 CREATE TABLE IF NOT EXISTS activity (student_id INTEGER NOT NULL, day TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0, practice INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (student_id, day));
+CREATE TABLE IF NOT EXISTS card_state (student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, card_key TEXT NOT NULL, lesson_key TEXT NOT NULL, box INTEGER NOT NULL DEFAULT 1, due TEXT NOT NULL, right_n INTEGER NOT NULL DEFAULT 0, wrong_n INTEGER NOT NULL DEFAULT 0, conf TEXT, blind INTEGER NOT NULL DEFAULT 0, last_at TEXT NOT NULL, PRIMARY KEY (student_id, course_id, card_key));
+CREATE TABLE IF NOT EXISTS reflections (student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, week_key TEXT NOT NULL, learned TEXT, confused TEXT, apply TEXT, at TEXT NOT NULL, PRIMARY KEY (student_id, course_id, week_key));
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, actor TEXT, action TEXT NOT NULL, detail TEXT, at TEXT NOT NULL);
 -- Columns added after launch (the API runs these once; ignore "duplicate column" errors):
 ALTER TABLE enrolments ADD COLUMN full_access INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE modules ADD COLUMN play TEXT;
+ALTER TABLE students ADD COLUMN leaderboard INTEGER NOT NULL DEFAULT 0;

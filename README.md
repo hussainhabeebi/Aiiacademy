@@ -65,6 +65,15 @@ Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added l
 3. **Redeploy** (push a commit, or retry the latest build), so the binding and secrets take effect. Under **Settings → Domains & Routes**, add `aiiacademy.in` (and `www.aiiacademy.in`) as custom domains of the Worker.
 4. Open `https://aiiacademy.in/admin/`, enter the setup key, and create the owner account. The five courses are added with Term 1 and Term 2 and their modules (as drafts).
 
+### AI Accounts Officer curriculum and AI live labs
+
+The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 1 = weeks 1-5 (accounting basics and core, Excel, Power BI), Term 2 = weeks 6-12 (AI, OCR, receivables and payables, VAT and GST, n8n, Tally and ERPNext, AI accountant workflow, capstone). Each week has lessons, **two live classes** (explain, practise together, explore), an **AI live lab** and **AI daily checks**: 104 modules in all.
+
+- New installs get it automatically. On an existing site, open Admin → Courses → AI Accounts Officer and press **Load full curriculum**. It replaces that course's modules (fees stay).
+- Live classes: edit the module and put the class link (later the recording) in the video URL field; students see a "Join the live class" button.
+- AI live labs, AI tasks and AI checks: the module's content is the brief the AI follows (roles, data, how to mark). Students don't see the brief, only the summary and a start button. Edit the content to change the lab.
+- Turn labs on in Admin → AI & tokens: an active **Anthropic** key, the models (default Claude Haiku 4.5), the monthly budget, and **Turn on AI live labs**. Labs pause when the month's estimated spend reaches the budget; each student can send 80 lab messages a day. Also set a spend limit in the Anthropic Console.
+
 ### Email login codes (Resend)
 
 Students and staff can sign in with a 6-digit code sent to their email (password login still works). Email is configured at worker level, not in the database:
@@ -86,7 +95,7 @@ Codes expire after 10 minutes, work once, and die after 5 wrong tries. Each emai
 | Enrolments & fees | Course, term, plan, batch, amount payable; **record manual payments** (UPI, bank, cash, card, cheque) with reference; paid, part paid, unpaid |
 | Batches | Course, term, live or self-paced, dates, seats, coach, schedule |
 | Courses | Courses with **Term 1 and Term 2**, term length, fees (INR, AED), tools and ERP systems; **modules** (lesson, lab, AI boss task, check, live class, project) with content, video link, tools; draft or published |
-| AI & tokens | Add API keys for Anthropic (Claude), OpenAI or Google (Gemini), **encrypted at rest**, shown only as the last 4 characters; test a key; choose the model for the mentor, grader and role-play; monthly budget; switch the AI mentor on or off |
+| AI & tokens | Add API keys for Anthropic (Claude), OpenAI or Google (Gemini), **encrypted at rest**, shown only as the last 4 characters; test a key; choose the model for the mentor, grader and role-play; monthly budget and this month's AI spend; switch AI live labs on or off |
 | Staff | Owner, admin and coach roles; add staff, reset passwords, disable accounts |
 | Settings | Academy name, WhatsApp number, GST and VAT rates; email (Resend) status and test email; change your password |
 | Activity log | Who did what, and when |

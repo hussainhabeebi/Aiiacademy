@@ -17,7 +17,23 @@
 details.m{border:1px solid var(--line);border-radius:12px;background:#fff;margin-bottom:8px}
 details.m summary{cursor:pointer;padding:12px 14px;display:flex;justify-content:space-between;gap:10px;font-weight:600;list-style:none}
 details.m summary::-webkit-details-marker{display:none}
-details.m .body{padding:0 14px 14px;white-space:pre-wrap}
+details.m .body{padding:0 14px 14px}
+details.m .txt{white-space:pre-wrap}
+details.wk{margin:10px 0}
+details.wk>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:10px 0;border-bottom:2px solid var(--line)}
+details.wk>summary::-webkit-details-marker{display:none}
+details.wk>summary h3{margin:0}
+details.wk[open]>summary{margin-bottom:10px}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 8px;border-radius:99px;margin-right:8px;background:#efe9fb;color:#420490;vertical-align:1px}
+.tag.live{background:#e3f4ea;color:#1d6b3f}.tag.lab,.tag.task,.tag.check{background:#420490;color:#fff}.tag.project{background:#fff1d6;color:#7a4a00}
+.chat{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#faf8fd;padding:12px}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto;padding-bottom:4px}
+.msg{padding:10px 12px;border-radius:12px;white-space:pre-wrap;max-width:92%;line-height:1.45;overflow-x:auto}
+.msg.ai{background:#fff;border:1px solid var(--line);align-self:flex-start}
+.msg.ai.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.msg.me{background:#420490;color:#fff;align-self:flex-end}
+.chat form{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.chat textarea{flex:1;min-height:46px;max-height:160px;resize:vertical}
 </style>
 </head>
 <body>

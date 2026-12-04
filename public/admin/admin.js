@@ -385,7 +385,7 @@ pages.course = async (q, id) => {
   const c = d.course;
   const KIND = { lesson: "Lesson", lab: "Lab", task: "AI boss task", check: "Check", live: "Live class", project: "Project" };
   const m = shell("courses", `<div class="top"><div><a href="#/courses" class="small">← Courses</a><h1 style="margin-top:6px">${esc(c.title)} ${pill(c.status)}</h1><p class="mut small" style="margin:0">${esc(c.code)} · ${esc(c.audience || "")}</p></div>
-    ${canEdit() ? '<div class="row"><button class="ghost" id="edit">Edit course</button><button class="danger" id="del">Delete</button></div>' : ""}</div>
+    ${canEdit() ? `<div class="row">${d.hasCurriculum ? '<button id="loadcur">Load full curriculum</button>' : ""}<button class="ghost" id="edit">Edit course</button><button class="danger" id="del">Delete</button></div>` : ""}</div>
     <div class="card"><p style="margin-top:0">${esc(c.summary || "No summary yet.")}</p><p class="small mut" style="margin:0"><b>Virtual lab:</b> ${esc(c.lab || "—")}</p></div>
     ${d.terms.map((t) => `<div class="card"><div class="spread"><div><h2 style="margin:0">${esc(t.title)}</h2><p class="small mut" style="margin:4px 0 0">${t.weeks} weeks · India ${cur("in", t.fee_in)} · UAE ${cur("ae", t.fee_ae)} (before tax)</p></div>
       ${canEdit() ? `<div class="row"><button class="sm ghost" data-term="${t.id}">Edit term & fees</button><button class="sm" data-addmod="${t.id}">Add module</button></div>` : ""}</div>
@@ -395,6 +395,10 @@ pages.course = async (q, id) => {
   if (!canEdit()) return;
   const mods = d.terms.flatMap((t) => t.modules);
   m.querySelector("#edit").onclick = () => courseForm(c);
+  const lc = m.querySelector("#loadcur");
+  if (lc) lc.onclick = () => confirmDialog("Load the full curriculum?", `This replaces every module of "${c.title}" with the full 12-week curriculum: lessons, two live classes a week, AI live labs, AI daily checks and the capstone, all published. Term titles, weeks and tools are updated; fees stay as they are. Any modules you added or edited by hand are removed.`, "Replace and load", async () => {
+    const r = await api("POST", `/admin/courses/${c.id}/curriculum`); toast(`Loaded ${r.modules} modules`); route();
+  });
   m.querySelector("#del").onclick = () => confirmDialog("Delete course?", `Delete "${c.title}" with all its terms and modules? Courses with enrolments or batches can't be deleted; archive them instead.`, "Delete course", async () => { await api("DELETE", `/admin/courses/${c.id}`); toast("Course deleted"); location.hash = "#/courses"; });
   m.querySelectorAll("[data-addmod]").forEach((b) => (b.onclick = () => { const t = d.terms.find((x) => x.id == b.dataset.addmod); moduleForm({ sort: t.modules.length }, t.id); }));
   m.querySelectorAll("[data-mod]").forEach((b) => (b.onclick = () => moduleForm(mods.find((x) => x.id == b.dataset.mod))));
@@ -466,7 +470,8 @@ pages.ai = async () => {
         <div><label for="m3">AI role-play, boss and customers</label><input id="m3" name="ai_model_roleplay" list="models-list" value="${esc(s.ai_model_roleplay)}"></div>
         <div><label for="m4">Monthly budget (USD)</label><input id="m4" name="ai_monthly_budget_usd" type="number" min="0" value="${esc(s.ai_monthly_budget_usd)}"><div class="hint">Also set a spend limit in the provider's own console.</div></div>
       </div>
-      <label style="display:flex;gap:8px;align-items:center;font-weight:500;margin-top:14px"><input type="checkbox" name="ai_mentor_enabled" style="width:18px;min-height:18px"${s.ai_mentor_enabled === "1" ? " checked" : ""}> Turn on the AI mentor for students</label>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:500;margin-top:14px"><input type="checkbox" name="ai_mentor_enabled" style="width:18px;min-height:18px"${s.ai_mentor_enabled === "1" ? " checked" : ""}> Turn on AI live labs and the AI mentor for students</label>
+      <p class="small mut" style="margin:8px 0 0">AI live labs use the active Anthropic key. This month so far: ${d.usage.requests} AI replies, about $${Number(d.usage.cost_usd).toFixed(2)} of the $${esc(s.ai_monthly_budget_usd)} budget. Labs pause when the budget is used up, and each student can send up to 80 lab messages a day.</p>
       <button style="margin-top:12px">Save AI settings</button></form>`);
   const add = m.querySelector("#add");
   if (add) add.onclick = () => formDialog({

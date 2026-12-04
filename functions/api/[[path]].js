@@ -7,7 +7,9 @@ import {
   randomToken, randomPassword, sha256, safeEqual, hashPassword, verifyPassword,
   encrypt, decrypt, getCookie, setCookie,
 } from "../../lib/util.js";
-import { SCHEMA, DEFAULT_SETTINGS, seedCourses } from "../../lib/schema.js";
+import { SCHEMA, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
+import { CURRICULA } from "../../lib/curriculum/acc.js";
+import { aiLabReply, monthUsage } from "../../lib/ailab.js";
 import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
 
 const ADMIN_COOKIE = "aii_admin";
@@ -372,7 +374,16 @@ route("GET", "/api/admin/courses/:id", ANY_STAFF, async (ctx) => {
   const terms = await all(ctx.db, "SELECT * FROM terms WHERE course_id=? ORDER BY number", course.id);
   const modules = await all(ctx.db, "SELECT m.* FROM modules m JOIN terms t ON t.id=m.term_id WHERE t.course_id=? ORDER BY m.sort, m.id", course.id);
   for (const t of terms) t.modules = modules.filter((m) => m.term_id === t.id);
-  return json({ course, terms });
+  return json({ course, terms, hasCurriculum: !!CURRICULA[course.code] });
+});
+route("POST", "/api/admin/courses/:id/curriculum", ADMIN_ONLY, async (ctx) => {
+  const course = await one(ctx.db, "SELECT id,code,title FROM courses WHERE id=?", ctx.params.id);
+  if (!course) throw new HttpError(404, "Course not found");
+  const cur = CURRICULA[course.code];
+  if (!cur) throw new HttpError(400, "There is no full curriculum for this course yet");
+  const n = await loadCurriculum(ctx.db, course.id, cur, now());
+  await audit(ctx, "course.curriculum_loaded", `${course.title}: ${n} modules`);
+  return json({ ok: true, modules: n });
 });
 route("PUT", "/api/admin/courses/:id", ADMIN_ONLY, async (ctx) => {
   const f = courseFields(ctx.body);
@@ -614,7 +625,7 @@ route("GET", "/api/admin/ai", ADMIN_ONLY, async (ctx) => {
   const keys = await all(ctx.db, "SELECT k.id,k.provider,k.label,k.last4,k.active,k.created_at,k.last_tested,k.last_status,a.name AS created_by FROM ai_keys k LEFT JOIN admins a ON a.id=k.created_by ORDER BY k.id DESC");
   const s = await getSettings(ctx.db);
   const settings = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith("ai_")));
-  return json({ keys, settings, encryptionConfigured: !!(ctx.env.ENCRYPTION_KEY && ctx.env.ENCRYPTION_KEY.length >= 16) });
+  return json({ keys, settings, usage: await monthUsage(ctx.db), encryptionConfigured: !!(ctx.env.ENCRYPTION_KEY && ctx.env.ENCRYPTION_KEY.length >= 16) });
 });
 route("POST", "/api/admin/ai/keys", ADMIN_ONLY, async (ctx) => {
   const provider = oneOf(ctx.body.provider, PROVIDERS, "provider");
@@ -772,12 +783,23 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
     if (!e.course_id) { e.terms = []; continue; }
     const terms = await all(ctx.db, "SELECT id,number,title,description,weeks,tools FROM terms WHERE course_id=? AND (?=0 OR number=?) ORDER BY number", e.course_id, e.term_number, e.term_number);
     for (const t of terms) {
-      t.modules = await all(ctx.db, "SELECT id,title,kind,summary,content,video_url,tools,minutes FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id", t.id);
+      t.modules = await all(ctx.db, "SELECT id,title,kind,summary,CASE WHEN kind IN ('lab','task','check') THEN '' ELSE content END AS content,video_url,tools,minutes FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id", t.id);
     }
     e.terms = terms;
   }
   const s = await getSettings(ctx.db);
-  return json({ student: ctx.student, enrolments, academy: { name: s.academy_name, whatsapp: s.whatsapp } });
+  return json({ student: ctx.student, enrolments, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs: s.ai_mentor_enabled === "1" });
+});
+// AI live lab: the student chats with the AI that runs the module's lab, check or task brief.
+route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
+  const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course
+    FROM modules m JOIN terms t ON t.id=m.term_id JOIN courses c ON c.id=t.course_id WHERE m.id=? AND m.status='published'`, ctx.params.id);
+  if (!m || !["lab", "task", "check"].includes(m.kind)) throw new HttpError(404, "Lab not found");
+  const enrolled = await one(ctx.db, "SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND status IN ('confirmed','completed') AND (term_number=0 OR term_number=?)",
+    ctx.student.id, m.course_id, m.term_number);
+  if (!enrolled) throw new HttpError(403, "This lab is not part of your enrolment");
+  const reply = await aiLabReply(ctx, m, ctx.body.messages);
+  return json(reply);
 });
 route("POST", "/api/student/password", { student: true }, async (ctx) => {
   const s = await one(ctx.db, "SELECT pass_hash FROM students WHERE id=?", ctx.student.id);

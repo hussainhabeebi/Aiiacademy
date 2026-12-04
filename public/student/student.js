@@ -5,7 +5,73 @@ const app = document.getElementById("app");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cur = (r, n) => (r === "ae" ? "AED " : "₹") + Number(n || 0).toLocaleString(r === "ae" ? "en-US" : "en-IN", { maximumFractionDigits: 2 });
 const STAR = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#fff"/><path d="M50 6C54 38 62 46 94 50C62 54 54 62 50 94C46 62 38 54 6 50C38 46 46 38 50 6Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#420490"/><path d="M50 30C52 44 56 48 70 50C56 52 52 56 50 70C48 56 44 52 30 50C44 48 48 44 50 30Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#fff"/></svg>';
-const KIND = { lesson: "Lesson", lab: "Lab", task: "AI boss task", check: "Daily check", live: "Live class", project: "Project" };
+const KIND = { lesson: "Lesson", lab: "AI live lab", task: "AI task", check: "AI check", live: "Live class", project: "Project" };
+const AI_KINDS = ["lab", "task", "check"];
+const START = { lab: "Start the AI live lab", task: "Start with the AI", check: "Start today's AI check" };
+
+// Group modules by their "Week N · " title prefix. Modules without one stay in their own group.
+function weeks(mods, aiLabs) {
+  const groups = [];
+  for (const m of mods) {
+    const w = /^Week (\d+) · /.exec(m.title);
+    const key = w ? `Week ${w[1]}` : "";
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) groups.push((g = { key, mods: [] }));
+    g.mods.push({ ...m, short: w ? m.title.slice(w[0].length) : m.title });
+  }
+  const one = (m) => `<details class="m" data-id="${m.id}"><summary><span><span class="tag ${esc(m.kind)}">${KIND[m.kind] || esc(m.kind)}</span>${esc(m.short)}</span><span class="small mut nw">${m.minutes ? `${m.minutes} min` : ""}</span></summary><div class="body">
+    ${m.summary ? `<p><b>${esc(m.summary)}</b></p>` : ""}
+    ${m.video_url ? `<p><a class="btn" href="${esc(m.video_url)}" target="_blank" rel="noopener">${m.kind === "live" ? "Join the live class / watch the recording" : "Watch the video"}</a></p>` : m.kind === "live" ? '<p class="small mut">Your coach adds the class link and the recording here.</p>' : ""}
+    ${AI_KINDS.includes(m.kind) ? "" : `<div class="txt">${esc(m.content || "Content coming soon.")}</div>`}${m.tools ? `<p class="small mut">Tools: ${esc(m.tools)}</p>` : ""}
+    ${AI_KINDS.includes(m.kind) ? (aiLabs ? `<div class="lab" data-lab="${m.id}" data-kind="${esc(m.kind)}"><button class="startlab">${START[m.kind]}</button></div>` : '<p class="small mut">AI labs open when your coach switches them on.</p>') : ""}
+  </div></details>`;
+  if (groups.length === 1 && !groups[0].key) return groups[0].mods.map(one).join("");
+  return groups.map((g, i) => {
+    const count = (k) => g.mods.filter((m) => m.kind === k).length;
+    const bits = [[count("lesson"), "lesson"], [count("live"), "live class"], [count("lab") + count("task"), "AI lab"], [count("check"), "AI check"], [count("project"), "project"]].filter(([n]) => n).map(([n, l]) => `${n} ${l}${n > 1 ? (l.endsWith("s") ? "es" : "s") : ""}`).join(" · ");
+    return `<details class="wk"${i === 0 ? " open" : ""}><summary><h3>${esc(g.key || "More")}</h3><span class="small mut">${bits}</span></summary>${g.mods.map(one).join("")}</details>`;
+  }).join("");
+}
+
+// ------------------------------------------------------------- AI live lab chat
+const STARTER = "Please start the session.";
+const store = (id) => `aii-lab-${id}`;
+function loadChat(id) { try { return JSON.parse(localStorage.getItem(store(id))) || []; } catch { return []; } }
+function saveChat(id, msgs) { try { localStorage.setItem(store(id), JSON.stringify(msgs.slice(-40))); } catch {} }
+
+function openLab(box) {
+  const id = box.dataset.lab;
+  box.innerHTML = `<div class="chat"><div class="msgs" aria-live="polite"></div>
+    <form><label class="sr" for="in${id}" style="position:absolute;left:-9999px">Your answer</label><textarea id="in${id}" placeholder="Type your answer…" title="Enter sends, Shift+Enter adds a new line" maxlength="4000"></textarea><button>Send</button></form>
+    <p class="small mut" style="margin:8px 0 0"><span class="st"></span> <a href="#" class="restart">Restart this lab</a></p></div>`;
+  const list = box.querySelector(".msgs"), form = box.querySelector("form"), ta = box.querySelector("textarea"), st = box.querySelector(".st");
+  let msgs = loadChat(id), busy = false;
+  const render = () => {
+    list.innerHTML = msgs.map((m, i) => (i === 0 && m.content === STARTER ? "" :
+      `<div class="msg ${m.role === "assistant" ? "ai" : "me"}${m.role === "assistant" && /\|.*\|/.test(m.content) ? " mono" : ""}">${esc(m.content)}</div>`)).join("") +
+      (busy ? '<div class="msg ai mut">Thinking…</div>' : "");
+    list.scrollTop = list.scrollHeight;
+  };
+  const send = async (text) => {
+    if (busy) return;
+    msgs.push({ role: "user", content: text }); busy = true; render(); st.textContent = "";
+    try {
+      const r = await api("POST", `/student/lab/${id}`, { messages: msgs });
+      msgs.push({ role: "assistant", content: r.reply + (r.truncated ? "\n\n(…cut short. Type 'continue' to see the rest.)" : "") });
+      saveChat(id, msgs);
+      if (typeof r.left === "number" && r.left <= 10) st.textContent = `${r.left} AI messages left today.`;
+    } catch (x) {
+      msgs.pop(); st.style.color = "var(--bad)"; st.textContent = x.message;
+      if (text !== STARTER) ta.value = text;
+    }
+    busy = false; render();
+  };
+  form.onsubmit = (ev) => { ev.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.value = ""; send(t); };
+  ta.onkeydown = (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); form.requestSubmit(); } };
+  box.querySelector(".restart").onclick = (ev) => { ev.preventDefault(); msgs = []; saveChat(id, msgs); render(); send(STARTER); };
+  render();
+  if (!msgs.length) send(STARTER);
+}
 
 async function api(method, path, body) {
   const opt = { method, headers: { "x-requested-with": "aii" }, credentials: "same-origin" };
@@ -52,12 +118,13 @@ async function home() {
     return `<div class="card"><div class="spread"><div><h2 style="margin:0">${esc(e.course)}</h2><p class="small mut" style="margin:4px 0 0">Ref ${esc(e.ref)}${e.batch ? ` · Batch ${esc(e.batch)}` : ""}${e.start_date ? ` · starts ${esc(e.start_date)}` : ""}${e.schedule ? ` · ${esc(e.schedule)}` : ""}</p></div>
       <span class="pill ${bal > 0 ? "pending" : "ok"}">${bal > 0 ? `Fee due ${cur(e.region, bal)}` : "Fee paid"}</span></div>
       ${e.terms.map((t) => `<h3 style="margin-top:18px">${esc(t.title)}</h3>${t.tools ? `<p class="small mut" style="margin-top:-4px">Tools: ${esc(t.tools)}</p>` : ""}
-        ${t.modules.map((m, i) => `<details class="m"><summary><span>${i + 1}. ${esc(m.title)}</span><span class="small mut">${KIND[m.kind] || ""}${m.minutes ? ` · ${m.minutes} min` : ""}</span></summary><div class="body">${m.summary ? `<p><b>${esc(m.summary)}</b></p>` : ""}${m.video_url ? `<p><a href="${esc(m.video_url)}" target="_blank" rel="noopener">Watch the video</a></p>` : ""}${esc(m.content || "Content coming soon.")}${m.tools ? `\n\nTools: ${esc(m.tools)}` : ""}</div></details>`).join("") || '<p class="mut small">Modules will appear here as your coach publishes them.</p>'}`).join("")}</div>`;
+        ${t.modules.length ? weeks(t.modules, d.aiLabs) : '<p class="mut small">Modules will appear here as your coach publishes them.</p>'}`).join("")}</div>`;
   }).join("");
   app.innerHTML = `<header class="shead"><a href="/student/">${STAR}${esc(d.academy.name)}</a><button class="sm" id="out">Sign out</button></header>
     <div class="wrap"><h1>Hi ${esc(first)}</h1>
     ${enrol || `<div class="card"><h2>Your course will appear here</h2><p>Once our team confirms your enrolment, your course, batch and lessons show up on this page.</p>${wa ? `<a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : ""}</div>`}
     <form class="card" id="pw"><h2>Change password</h2><div class="grid g2"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+ characters)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><p class="small" id="pmsg" role="status"></p><button>Change password</button></form></div>`;
+  app.querySelectorAll(".startlab").forEach((b) => (b.onclick = () => openLab(b.parentElement)));
   document.getElementById("out").onclick = async () => { await api("POST", "/student/logout").catch(() => {}); login(); };
   document.getElementById("pw").onsubmit = async (ev) => {
     ev.preventDefault();

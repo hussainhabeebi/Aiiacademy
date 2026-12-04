@@ -16,16 +16,29 @@ async function api(method, path, body) {
   return data;
 }
 
-function login() {
-  app.innerHTML = `<div class="auth"><form class="card" id="f"><h1>Student portal</h1><p class="mut small">Sign in with the email and password the Aii Academy team sent you on WhatsApp.</p>
-    <label for="e">Email</label><input id="e" type="email" required autocomplete="username">
-    <label for="p">Password</label><input id="p" type="password" required autocomplete="current-password">
-    <p class="small" id="err" style="color:var(--bad)" role="alert"></p>
-    <button style="width:100%;justify-content:center">Sign in</button>
-    <p class="small mut" style="margin-bottom:0">Not enrolled yet? <a href="/#checkout">Enrol here</a>. Forgot your password? Message us on WhatsApp.</p></form></div>`;
+function login(mode = "code", pre = "") {
+  const pw = mode === "password";
+  app.innerHTML = `<div class="auth"><form class="card" id="f"><h1>Student portal</h1><p class="mut small">${pw ? "Sign in with the email and password the Aii Academy team sent you." : "Enter the email you enrolled with and we'll email you a 6-digit login code."}</p>
+    <label for="e">Email</label><input id="e" type="email" required autocomplete="username" value="${esc(pre)}">
+    ${pw ? '<label for="p">Password</label><input id="p" type="password" required autocomplete="current-password">' : ""}
+    <div id="codebox" hidden><label for="c">6-digit code</label><input id="c" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></div>
+    <p class="small" id="msg" role="status"></p>
+    <button id="go" style="width:100%;justify-content:center">${pw ? "Sign in" : "Email me a code"}</button>
+    <p class="small" style="text-align:center"><a href="#" id="sw">${pw ? "Sign in with an email code instead" : "Sign in with a password instead"}</a></p>
+    <p class="small mut" style="margin-bottom:0">Not enrolled yet? <a href="/#checkout">Enrol here</a>. Trouble signing in? Message us on WhatsApp.</p></form></div>`;
+  const say = (t, bad) => { msg.style.color = bad ? "var(--bad)" : "var(--ok)"; msg.textContent = t; };
+  document.getElementById("sw").onclick = (ev) => { ev.preventDefault(); login(pw ? "code" : "password", e.value); };
+  let sent = false;
   document.getElementById("f").onsubmit = async (ev) => {
-    ev.preventDefault();
-    try { await api("POST", "/student/login", { email: e.value, password: p.value }); home(); } catch (x) { err.textContent = x.message; }
+    ev.preventDefault(); go.disabled = true;
+    try {
+      if (pw) { await api("POST", "/student/login", { email: e.value, password: p.value }); return home(); }
+      if (!sent) {
+        const r = await api("POST", "/student/otp/request", { email: e.value });
+        sent = true; e.readOnly = true; codebox.hidden = false; c.required = true; c.focus(); go.textContent = "Sign in"; say(r.message);
+      } else { await api("POST", "/student/otp/verify", { email: e.value, code: c.value.trim() }); return home(); }
+    } catch (x) { say(x.status === 503 ? "Email codes are not available right now. Sign in with your password." : x.message, true); }
+    go.disabled = false;
   };
 }
 

@@ -22,8 +22,8 @@ async function api(method, path, body) {
   let res;
   try { res = await fetch("/api" + path, opt); } catch { throw new Error("Network error. Check your connection."); }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.includes("/login") && !path.includes("/setup")) { S.me = null; renderAuth(); throw new Error(data.error || "Please sign in"); }
-  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  if (res.status === 401 && !path.includes("/login") && !path.includes("/setup") && !path.includes("/otp/")) { S.me = null; renderAuth(); throw new Error(data.error || "Please sign in"); }
+  if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.status = res.status; throw e; }
   return data;
 }
 function toast(msg, err) {
@@ -100,15 +100,32 @@ async function renderAuth() {
     };
     return;
   }
-  app.innerHTML = `<div class="auth"><form class="card" id="login"><h1>Aii Academy admin</h1><p class="mut small">Sign in to manage courses, students, fees and AI.</p>
-    <label for="l_email">Email</label><input id="l_email" type="email" required autocomplete="username">
-    <label for="l_pw">Password</label><input id="l_pw" type="password" required autocomplete="current-password">
-    <p class="small" id="l_err" style="color:var(--bad)" role="alert"></p>
-    <button style="width:100%;justify-content:center">Sign in</button>
-    <p class="small mut" style="margin-bottom:0">Forgot your password? Ask the academy owner to reset it.</p></form></div>`;
+  loginForm();
+}
+
+function loginForm(mode = "password", pre = "") {
+  const pw = mode === "password";
+  app.innerHTML = `<div class="auth"><form class="card" id="login"><h1>Aii Academy admin</h1><p class="mut small">${pw ? "Sign in to manage courses, students, fees and AI." : "We'll email a 6-digit login code to your staff email."}</p>
+    <label for="l_email">Email</label><input id="l_email" type="email" required autocomplete="username" value="${esc(pre)}">
+    ${pw ? '<label for="l_pw">Password</label><input id="l_pw" type="password" required autocomplete="current-password">' : ""}
+    <div id="l_codebox" hidden><label for="l_code">6-digit code</label><input id="l_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></div>
+    <p class="small" id="l_err" role="status"></p>
+    <button id="l_go" style="width:100%;justify-content:center">${pw ? "Sign in" : "Email me a code"}</button>
+    <p class="small" style="text-align:center"><a href="#" id="l_sw">${pw ? "Sign in with an email code instead" : "Sign in with a password instead"}</a></p>
+    <p class="small mut" style="margin-bottom:0">Forgot your password? Use an email code, or ask the academy owner to reset it.</p></form></div>`;
+  const say = (t, bad) => { l_err.style.color = bad ? "var(--bad)" : "var(--ok)"; l_err.textContent = t; };
+  document.getElementById("l_sw").onclick = (e) => { e.preventDefault(); loginForm(pw ? "code" : "password", l_email.value); };
+  let sent = false;
   document.getElementById("login").onsubmit = async (e) => {
-    e.preventDefault();
-    try { await api("POST", "/admin/login", { email: l_email.value, password: l_pw.value }); boot(); } catch (err) { l_err.textContent = err.message; }
+    e.preventDefault(); l_go.disabled = true;
+    try {
+      if (pw) { await api("POST", "/admin/login", { email: l_email.value, password: l_pw.value }); return boot(); }
+      if (!sent) {
+        const r = await api("POST", "/admin/otp/request", { email: l_email.value });
+        sent = true; l_email.readOnly = true; l_codebox.hidden = false; l_code.required = true; l_code.focus(); l_go.textContent = "Sign in"; say(r.message);
+      } else { await api("POST", "/admin/otp/verify", { email: l_email.value, code: l_code.value.trim() }); return boot(); }
+    } catch (err) { say(err.status === 503 ? "Email codes are not set up yet. Sign in with your password." : err.message, true); }
+    l_go.disabled = false;
   };
 }
 
@@ -502,7 +519,7 @@ pages.staff = async () => {
 };
 
 pages.settings = async () => {
-  const d = await api("GET", "/admin/settings");
+  const [d, mail] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/mail")]);
   S.settings = d.settings;
   const s = d.settings;
   const f = [["academy_name", "Academy name"], ["tagline", "Tagline"], ["domain", "Website domain"], ["whatsapp", "WhatsApp number"], ["support_email", "Support email"], ["gst_rate", "GST rate % (India)"], ["vat_rate", "VAT rate % (UAE)"]];
@@ -510,8 +527,18 @@ pages.settings = async () => {
     <form class="card" id="sf"><h2>Academy</h2><div class="grid g2" style="gap:0 14px">${f.map(([k, l]) => `<div><label for="st_${k}">${l}</label><input id="st_${k}" name="${k}" value="${esc(s[k])}"${canEdit() ? "" : " disabled"}></div>`).join("")}</div>
     <p class="hint">The public website still has its own copy of the WhatsApp number and prices. Change both until the site reads them from here.</p>
     ${canEdit() ? '<button style="margin-top:12px">Save settings</button>' : ""}</form>
+    <div class="card"><div class="spread"><h2 style="margin:0">Email login codes (Resend)</h2>${mail.configured ? pill("confirmed", "Connected") : '<span class="pill pending">Not set up</span>'}</div>
+      <p class="small mut">Students and staff can sign in with a 6-digit code sent by email. These settings live in Cloudflare (Workers &amp; Pages → aiiacademy → Settings → Variables and secrets), not in the database.</p>
+      <table><tbody>
+        <tr><td>RESEND_API_KEY <span class="small mut">(secret)</span></td><td>${mail.hasKey ? "Set" : "<b>Missing</b>"}</td></tr>
+        <tr><td>MAIL_FROM</td><td>${mail.from ? esc(mail.from) : "<b>Missing</b> — e.g. Aii Academy &lt;login@aiiacademy.in&gt;"}</td></tr>
+        <tr><td>MAIL_REPLY_TO <span class="small mut">(optional)</span></td><td>${mail.replyTo ? esc(mail.replyTo) : "—"}</td></tr>
+      </tbody></table>
+      ${canEdit() && mail.configured ? '<button id="mt" class="ghost" style="margin-top:12px">Send test email to me</button>' : ""}</div>
     <form class="card" id="pw"><h2>My password</h2><div class="grid g3"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><button style="margin-top:12px">Change password</button></form>`);
   m.querySelector("#sf").onsubmit = guard(async (e) => { e.preventDefault(); const v = {}; f.forEach(([k]) => (v[k] = e.target[k].value)); const r = await api("PUT", "/admin/settings", v); S.settings = r.settings; toast("Settings saved"); });
+  const mt = m.querySelector("#mt");
+  if (mt) mt.onclick = guard(async () => { mt.disabled = true; try { const r = await api("POST", "/admin/mail/test"); toast(`Test email sent to ${r.to}`); } finally { mt.disabled = false; } });
   m.querySelector("#pw").onsubmit = guard(async (e) => { e.preventDefault(); await api("POST", "/admin/password", { current: p1.value, password: p2.value }); e.target.reset(); toast("Password changed"); });
 };
 

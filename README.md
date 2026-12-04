@@ -64,6 +64,18 @@ Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added l
 3. **Redeploy** (Deployments → Retry deployment, or push a commit), so the binding and secrets take effect.
 4. Open `https://aiiacademy.in/admin/`, enter the setup key, and create the owner account. The five courses are added with Term 1 and Term 2 and their modules (as drafts).
 
+### Email login codes (Resend)
+
+Students and staff can sign in with a 6-digit code sent to their email (password login still works). Email is configured at worker level, not in the database:
+
+1. Create a free account at resend.com. Under **Domains**, add `aiiacademy.in` and add the DNS records it shows (in Cloudflare DNS). Wait until the domain shows **Verified**.
+2. In Resend, **API Keys → Create API key** with "Sending access".
+3. In Cloudflare Pages → aiiacademy → **Settings → Variables and Secrets**, add a **Secret** `RESEND_API_KEY` with that key (Production, and Preview if you want codes there too).
+4. `MAIL_FROM` is already set in `wrangler.toml` to `Aii Academy <login@aiiacademy.in>`. To change the sender, edit it there (the domain must be the one verified in Resend). Optional: add `MAIL_REPLY_TO` to `[vars]`.
+5. Redeploy. Admin → **Settings → Email login codes** shows Connected; press **Send test email to me**.
+
+Codes expire after 10 minutes, work once, and die after 5 wrong tries. Each email can request 3 codes per 15 minutes. Only active staff and students with portal access receive a code; the reply is the same either way, so the form does not reveal who is registered.
+
 ### What the admin console does
 
 | Area | What you can do |
@@ -75,10 +87,10 @@ Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added l
 | Courses | Courses with **Term 1 and Term 2**, term length, fees (INR, AED), tools and ERP systems; **modules** (lesson, lab, AI boss task, check, live class, project) with content, video link, tools; draft or published |
 | AI & tokens | Add API keys for Anthropic (Claude), OpenAI or Google (Gemini), **encrypted at rest**, shown only as the last 4 characters; test a key; choose the model for the mentor, grader and role-play; monthly budget; switch the AI mentor on or off |
 | Staff | Owner, admin and coach roles; add staff, reset passwords, disable accounts |
-| Settings | Academy name, WhatsApp number, GST and VAT rates; change your password |
+| Settings | Academy name, WhatsApp number, GST and VAT rates; email (Resend) status and test email; change your password |
 | Activity log | Who did what, and when |
 
-Students sign in at `/student/` and see their confirmed courses, batch, published modules and fee balance.
+Students sign in at `/student/` with an email code or password, and see their confirmed courses, batch, published modules and fee balance.
 
 ### Security notes
 
@@ -94,7 +106,7 @@ printf 'ADMIN_SETUP_KEY=dev-setup-key\nENCRYPTION_KEY=dev-encryption-key-change-
 npx wrangler pages dev
 ```
 
-Then open http://localhost:8788/admin/. `.dev.vars` and `.wrangler/` are git-ignored.
+Then open http://localhost:8788/admin/. To try email codes locally, add `RESEND_API_KEY=...` to `.dev.vars` (`MAIL_FROM` comes from `wrangler.toml`). `.dev.vars` and `.wrangler/` are git-ignored.
 
 ## Suggested next steps
 

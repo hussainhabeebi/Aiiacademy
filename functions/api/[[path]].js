@@ -8,6 +8,7 @@ import {
   encrypt, decrypt, getCookie, setCookie,
 } from "../../lib/util.js";
 import { SCHEMA, DEFAULT_SETTINGS, seedCourses } from "../../lib/schema.js";
+import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
 
 const ADMIN_COOKIE = "aii_admin";
 const STUDENT_COOKIE = "aii_student";
@@ -120,12 +121,12 @@ async function endSession(ctx, cookie) {
   if (token) await run(ctx.db, "DELETE FROM sessions WHERE token_hash=?", await sha256(token));
 }
 
-// Simple login throttle: 8 failed attempts per email+IP in 15 minutes.
-async function throttle(ctx, key) {
+// Simple throttle: by default 8 failed attempts per key in 15 minutes.
+async function throttle(ctx, key, limit = 8) {
   const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
   await run(ctx.db, "DELETE FROM login_attempts WHERE at < ?", since);
   const r = await one(ctx.db, "SELECT COUNT(*) AS n FROM login_attempts WHERE k=? AND at>=?", key, since);
-  if (r.n >= 8) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+  if (r.n >= limit) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
 }
 const failAttempt = (ctx, key) => run(ctx.db, "INSERT INTO login_attempts (k,at) VALUES (?,?)", key, now());
 
@@ -144,8 +145,57 @@ route("GET", "/api/health", {}, async (ctx) => {
     database: true,
     setupKey: !!ctx.env.ADMIN_SETUP_KEY,
     encryptionKey: !!(ctx.env.ENCRYPTION_KEY && ctx.env.ENCRYPTION_KEY.length >= 16),
+    email: mailConfig(ctx.env).configured,
   });
 });
+
+// ================================================================ email one-time codes (Resend)
+const OTP_MINUTES = 10;
+const OTP_MAX_TRIES = 5;
+const otpHash = (kind, mail, code) => sha256(`otp|${kind}|${mail}|${code}`);
+
+// Sends a 6-digit code if the account exists and is active. The reply is the same either way,
+// so the form can't be used to find out which emails are registered.
+async function otpRequest(ctx, kind) {
+  const mail = email(ctx.body.email);
+  if (!mailConfig(ctx.env).configured) throw new HttpError(503, "Email login is not set up yet. Use your password, or contact the academy.");
+  await throttle(ctx, `otpsend|${kind}|${mail}`, 3);
+  await throttle(ctx, `otpsend-ip|${ctx.ip}`, 15);
+  await failAttempt(ctx, `otpsend|${kind}|${mail}`);
+  await failAttempt(ctx, `otpsend-ip|${ctx.ip}`);
+  const acct = kind === "admin"
+    ? await one(ctx.db, "SELECT id FROM admins WHERE email=? AND active=1", mail)
+    : await one(ctx.db, "SELECT id FROM students WHERE email=? AND status='active'", mail);
+  if (acct) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+    const code = String(n).padStart(6, "0");
+    const exp = new Date(Date.now() + OTP_MINUTES * 60 * 1000).toISOString();
+    await run(ctx.db, "INSERT INTO otp_codes (kind,email,code_hash,expires_at,attempts) VALUES (?,?,?,?,0) ON CONFLICT(kind,email) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0",
+      kind, mail, await otpHash(kind, mail, code), exp);
+    const s = await getSettings(ctx.db);
+    await sendMail(ctx.env, { to: mail, ...otpEmail({ academy: s.academy_name, code, minutes: OTP_MINUTES, who: kind === "admin" ? "admin" : "student portal" }) });
+  }
+  return json({ ok: true, message: `If ${mail} has access, a 6-digit code is on its way. It expires in ${OTP_MINUTES} minutes.` });
+}
+async function otpVerify(ctx, kind) {
+  const mail = email(ctx.body.email);
+  const code = str(ctx.body.code, { required: true, max: 10, name: "code" }).replace(/\s/g, "");
+  const key = `otp|${kind}|${mail}|${ctx.ip}`;
+  await throttle(ctx, key);
+  const row = await one(ctx.db, "SELECT * FROM otp_codes WHERE kind=? AND email=?", kind, mail);
+  if (!row || row.expires_at < now()) throw new HttpError(400, "That code has expired. Ask for a new one.");
+  if (row.attempts >= OTP_MAX_TRIES) {
+    await run(ctx.db, "DELETE FROM otp_codes WHERE kind=? AND email=?", kind, mail);
+    throw new HttpError(429, "Too many wrong codes. Ask for a new one.");
+  }
+  if (!/^\d{6}$/.test(code) || !safeEqual(await otpHash(kind, mail, code), row.code_hash)) {
+    await run(ctx.db, "UPDATE otp_codes SET attempts=attempts+1 WHERE kind=? AND email=?", kind, mail);
+    await failAttempt(ctx, key);
+    throw new HttpError(401, "That code is not right");
+  }
+  await run(ctx.db, "DELETE FROM otp_codes WHERE kind=? AND email=?", kind, mail);
+  return mail;
+}
 
 route("POST", "/api/public/enrol", {}, async (ctx) => {
   const b = ctx.body;
@@ -219,6 +269,18 @@ route("POST", "/api/admin/login", {}, async (ctx) => {
   await run(ctx.db, "UPDATE admins SET last_login=? WHERE id=?", now(), a.id);
   ctx.admin = a;
   await audit(ctx, "admin.login");
+  const token = await newSession(ctx.db, "admin", a.id, ADMIN_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(ADMIN_COOKIE, token, ADMIN_TTL) });
+});
+
+route("POST", "/api/admin/otp/request", {}, (ctx) => otpRequest(ctx, "admin"));
+route("POST", "/api/admin/otp/verify", {}, async (ctx) => {
+  const mail = await otpVerify(ctx, "admin");
+  const a = await one(ctx.db, "SELECT * FROM admins WHERE email=? AND active=1", mail);
+  if (!a) throw new HttpError(403, "This account is not active");
+  await run(ctx.db, "UPDATE admins SET last_login=? WHERE id=?", now(), a.id);
+  ctx.admin = a;
+  await audit(ctx, "admin.login_email_code");
   const token = await newSession(ctx.db, "admin", a.id, ADMIN_TTL);
   return json({ ok: true }, 200, { "set-cookie": setCookie(ADMIN_COOKIE, token, ADMIN_TTL) });
 });
@@ -658,6 +720,16 @@ route("POST", "/api/admin/admins/:id/reset-password", OWNER, async (ctx) => {
   return json({ ok: true, password: pw });
 });
 
+route("GET", "/api/admin/mail", ANY_STAFF, async (ctx) => json(mailConfig(ctx.env)));
+route("POST", "/api/admin/mail/test", ADMIN_ONLY, async (ctx) => {
+  await throttle(ctx, `mailtest|${ctx.admin.id}`, 5);
+  await failAttempt(ctx, `mailtest|${ctx.admin.id}`);
+  const s = await getSettings(ctx.db);
+  const id = await sendMail(ctx.env, { to: ctx.admin.email, ...testEmail({ academy: s.academy_name }) });
+  await audit(ctx, "mail.test_sent", ctx.admin.email);
+  return json({ ok: true, id, to: ctx.admin.email });
+});
+
 route("GET", "/api/admin/audit", ADMIN_ONLY, async (ctx) => {
   return json({ entries: await all(ctx.db, "SELECT * FROM audit ORDER BY id DESC LIMIT 300") });
 });
@@ -673,6 +745,15 @@ route("POST", "/api/student/login", {}, async (ctx) => {
     throw new HttpError(401, "Email or password is wrong");
   }
   if (s.status !== "active") throw new HttpError(403, s.status === "pending" ? "Your access is not active yet. Our team will confirm on WhatsApp." : "Your access is not active. Please contact the academy.");
+  await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), s.id);
+  const token = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, token, STUDENT_TTL) });
+});
+route("POST", "/api/student/otp/request", {}, (ctx) => otpRequest(ctx, "student"));
+route("POST", "/api/student/otp/verify", {}, async (ctx) => {
+  const mail = await otpVerify(ctx, "student");
+  const s = await one(ctx.db, "SELECT id FROM students WHERE email=? AND status='active'", mail);
+  if (!s) throw new HttpError(403, "Your access is not active. Please contact the academy.");
   await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), s.id);
   const token = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
   return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, token, STUDENT_TTL) });

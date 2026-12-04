@@ -9,3 +9,8 @@ compatibility_date = "2026-11-01"
 binding = "DB"
 database_name = "aiiacademy"
 database_id = "4b0eb84d-ba0f-4669-81e5-214470d046c5"
+
+# Email login codes (Resend). RESEND_API_KEY is a secret: add it in the
+# Cloudflare dashboard, never here. The MAIL_FROM domain must be verified in Resend.
+[vars]
+MAIL_FROM = "Aii Academy <login@aiiacademy.in>"

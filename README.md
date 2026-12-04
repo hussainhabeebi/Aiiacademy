@@ -72,7 +72,7 @@ The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 
 - New installs get it automatically. On an existing site, open Admin → Courses → AI Accounts Officer and press **Load full curriculum**. It replaces that course's modules (fees stay).
 - Live classes: edit the module and put the class link (later the recording) in the video URL field; students see a "Join the live class" button.
 - AI live labs, AI tasks and AI checks: the module's content is the brief the AI follows (roles, data, how to mark). Students don't see the brief, only the summary and a start button. Edit the content to change the lab.
-- Turn labs on in Admin → AI & tokens: an active **Anthropic** key, the models (default Claude Haiku 4.5), the monthly budget, and **Turn on AI live labs**. Labs pause when the month's estimated spend reaches the budget; each student can send 80 lab messages a day. Also set a spend limit in the Anthropic Console.
+- Turn labs on in Admin → AI & tokens: an active **Anthropic** key, the models (default Claude Haiku 5.5, the lowest-cost current model), the monthly budget, and **Turn on AI live labs**. Labs pause when the month's estimated spend reaches the budget; each student can send 80 lab messages a day. Also set a spend limit in the Anthropic Console.
 
 ### Email login codes (Resend)
 

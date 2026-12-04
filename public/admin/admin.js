@@ -463,7 +463,7 @@ pages.ai = async () => {
     </tbody></table></div>
     <form class="card" id="models"><h2>Models and limits</h2>
       <p class="small mut">Which model each AI role uses. The AI mentor, grader and role-play coach will call the active key of the matching provider.</p>
-      <datalist id="models-list"><option value="claude-haiku-4-5"><option value="claude-opus-5-5"><option value="claude-sonnet-5-5"><option value="claude-haiku-5-5"></datalist>
+      <datalist id="models-list"><option value="claude-haiku-5-5"><option value="claude-haiku-4-5"><option value="claude-sonnet-5-5"><option value="claude-opus-5-5"></datalist>
       <div class="grid g3">
         <div><label for="m1">AI mentor and tutor</label><input id="m1" name="ai_model_mentor" list="models-list" value="${esc(s.ai_model_mentor)}"></div>
         <div><label for="m2">AI grader (lab scoring)</label><input id="m2" name="ai_model_grader" list="models-list" value="${esc(s.ai_model_grader)}"></div>

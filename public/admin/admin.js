@@ -373,6 +373,8 @@ function moduleForm(m, termId) {
       { name: "tools", label: "Tools used", value: m.tools, placeholder: "Tally Prime, ChatGPT, n8n" },
       { name: "summary", label: "Short summary", type: "textarea", value: m.summary, rows: 2 },
       { name: "content", label: "Lesson content / instructions (shown to students and used by the AI mentor)", type: "textarea", value: m.content, rows: 10 },
+      { name: "play", label: "Interactive story and game (JSON, lessons only, optional)", type: "textarea", value: m.play ? JSON.stringify(JSON.parse(m.play), null, 1) : "", rows: 6,
+        hint: 'Shown as story cards with a game at the end. {"story": "…", "game": {"type": "sort", "prompt": "…", "left": "…", "right": "…", "items": [["text", "L", "why"]]}} or a game of type "entry" with rounds of {event, amount, accounts, dr, cr, why}. Leave empty for plain story cards.' },
     ],
     onSubmit: async (v) => {
       if (m.id) await api("PUT", `/admin/modules/${m.id}`, v);
@@ -391,7 +393,7 @@ pages.course = async (q, id) => {
     ${d.terms.map((t) => `<div class="card"><div class="spread"><div><h2 style="margin:0">${esc(t.title)}</h2><p class="small mut" style="margin:4px 0 0">${t.weeks} weeks · India ${cur("in", t.fee_in)} · UAE ${cur("ae", t.fee_ae)} (before tax)</p></div>
       ${canEdit() ? `<div class="row"><button class="sm ghost" data-term="${t.id}">Edit term & fees</button><button class="sm" data-addmod="${t.id}">Add module</button></div>` : ""}</div>
       ${t.description ? `<p class="small" style="margin:10px 0 0">${esc(t.description)}</p>` : ""}${t.tools ? `<p class="small mut" style="margin:6px 0 0"><b>Tools:</b> ${esc(t.tools)}</p>` : ""}
-      <div style="margin-top:12px">${t.modules.map((x) => `<div class="mod"><div><b>${x.sort + 1}. ${esc(x.title)}</b><span class="small mut">${KIND[x.kind] || esc(x.kind)}${x.minutes ? ` · ${x.minutes} min` : ""}${x.video_url ? " · video" : ""}${x.content ? " · content" : " · no content yet"}${x.tools ? " · " + esc(x.tools) : ""}</span></div>
+      <div style="margin-top:12px">${t.modules.map((x) => `<div class="mod"><div><b>${x.sort + 1}. ${esc(x.title)}</b><span class="small mut">${KIND[x.kind] || esc(x.kind)}${x.minutes ? ` · ${x.minutes} min` : ""}${x.video_url ? " · video" : ""}${x.content ? " · content" : " · no content yet"}${x.play ? " · game" : ""}${x.tools ? " · " + esc(x.tools) : ""}</span></div>
         <div class="row">${pill(x.status)}${canEdit() ? `<button class="sm ghost" data-mod="${x.id}">Edit</button><button class="sm ghost" data-pub="${x.id}">${x.status === "published" ? "Unpublish" : "Publish"}</button><button class="sm danger" data-delmod="${x.id}" aria-label="Delete ${esc(x.title)}">Delete</button>` : ""}</div></div>`).join("") || '<p class="mut small">No modules yet.</p>'}</div></div>`).join("")}`);
   if (!canEdit()) return;
   const mods = d.terms.flatMap((t) => t.modules);

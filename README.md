@@ -74,6 +74,13 @@ The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 
 - AI live labs, AI tasks and AI checks: the module's content is the brief the AI follows (roles, data, how to mark). Students don't see the brief, only the summary and a start button. Edit the content to change the lab.
 - Turn labs on in Admin → AI & tokens: an active **Anthropic** key, the models (default Claude Haiku 5.5, the lowest-cost current model), the monthly budget, and **Turn on AI live labs**. Labs pause when the month's estimated spend reaches the budget; each student can send 80 lab messages a day. Also set a spend limit in the Anthropic Console.
 
+### Student portal: story lessons, games, XP and Ask Aii
+
+- **Today** (home): greeting, study streak, XP and career level (Junior Clerk → Bookkeeper → Accounts Executive → Senior Accountant → AI Accounts Officer), "continue where you left off", a daily 5-minute practice, the next live class and a progress ring for every week. **Course** lists the weeks and modules with ticks; **Profile** has stats and the password change. On phones the tabs sit at the bottom.
+- **Story-card lessons**: each lesson plays as full-screen cards (tap or swipe), opening with a scene at the lab company (Rahim, owner of Al Noor Trading, Dubai, and Noor Traders, Kochi) and ending with a game: **swipe to sort** (left or right, with an explanation for every card) or **balance the books** (drag accounts to the debit and credit sides of a scale). Stories and games for all 56 lessons are in `lib/curriculum/acc-play.js`; edit one in the admin console (module → "Interactive story and game (JSON)").
+- **XP**: lesson 10 (+2 per correct answer, up to 6), live class 20, AI lab or task 30, AI check 15, project 100, daily practice 5 + 2 per correct answer (once a day). Students mark live classes, labs and checks done themselves. Progress is kept by module title, so reloading the curriculum keeps it.
+- **Ask Aii**: a floating tutor on every screen that knows the lesson the student is on, with quick buttons (explain simply, shop example, Malayalam, quiz me). It uses the mentor model, the same daily message limit and monthly budget as the labs, and opens for students with a confirmed enrolment (or full access). It never sees lab, task or check briefs, so it can't hand out answers.
+
 ### Email login codes (Resend)
 
 Students and staff can sign in with a 6-digit code sent to their email (password login still works). Email is configured at worker level, not in the database:

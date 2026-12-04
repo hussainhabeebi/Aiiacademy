@@ -10,6 +10,7 @@ import {
 import { SCHEMA, MIGRATIONS, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
 import { CURRICULA } from "../../lib/curriculum/acc.js";
 import { aiLabReply, monthUsage } from "../../lib/ailab.js";
+import { checkPlay } from "../../lib/play.js";
 import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
 
 const ADMIN_COOKIE = "aii_admin";
@@ -429,21 +430,22 @@ function moduleFields(b) {
     minutes: num(b.minutes, { min: 0, max: 10000, name: "minutes" }),
     sort: num(b.sort, { min: 0, max: 9999 }),
     status: oneOf(b.status, ["draft", "published"], "status", "draft"),
+    play: checkPlay(b.play),
   };
 }
 route("POST", "/api/admin/modules", ADMIN_ONLY, async (ctx) => {
   const term = await one(ctx.db, "SELECT id FROM terms WHERE id=?", num(ctx.body.term_id, { min: 1, name: "term" }));
   if (!term) throw new HttpError(404, "Term not found");
   const f = moduleFields(ctx.body);
-  const r = await run(ctx.db, "INSERT INTO modules (term_id,title,kind,summary,content,video_url,tools,minutes,sort,status) VALUES (?,?,?,?,?,?,?,?,?,?)",
-    term.id, f.title, f.kind, f.summary, f.content, f.video_url, f.tools, f.minutes, f.sort, f.status);
+  const r = await run(ctx.db, "INSERT INTO modules (term_id,title,kind,summary,content,video_url,tools,minutes,sort,status,play) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    term.id, f.title, f.kind, f.summary, f.content, f.video_url, f.tools, f.minutes, f.sort, f.status, f.play);
   await audit(ctx, "module.created", f.title);
   return json({ id: r.meta.last_row_id });
 });
 route("PUT", "/api/admin/modules/:id", ADMIN_ONLY, async (ctx) => {
   const f = moduleFields(ctx.body);
-  await run(ctx.db, "UPDATE modules SET title=?,kind=?,summary=?,content=?,video_url=?,tools=?,minutes=?,sort=?,status=? WHERE id=?",
-    f.title, f.kind, f.summary, f.content, f.video_url, f.tools, f.minutes, f.sort, f.status, ctx.params.id);
+  await run(ctx.db, "UPDATE modules SET title=?,kind=?,summary=?,content=?,video_url=?,tools=?,minutes=?,sort=?,status=?,play=? WHERE id=?",
+    f.title, f.kind, f.summary, f.content, f.video_url, f.tools, f.minutes, f.sort, f.status, f.play, ctx.params.id);
   await audit(ctx, "module.updated", f.title);
   return json({ ok: true });
 });
@@ -796,8 +798,13 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
     for (const t of terms) {
       t.modules = await all(ctx.db, `SELECT id,title,kind,summary,
           CASE WHEN kind IN ('lab','task','check') OR (?=1 AND kind='project') THEN '' ELSE content END AS content,
-          CASE WHEN ?=1 THEN NULL ELSE video_url END AS video_url, tools, minutes
+          CASE WHEN ?=1 THEN NULL ELSE video_url END AS video_url, tools, minutes, CASE WHEN kind='lesson' THEN play END AS play
         FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id`, e.locked ? 1 : 0, e.locked ? 1 : 0, t.id);
+    }
+    const done = new Set((await all(ctx.db, "SELECT module_key FROM progress WHERE student_id=? AND course_id=?", ctx.student.id, e.course_id)).map((r) => r.module_key));
+    for (const t of terms) for (const m of t.modules) {
+      m.done = done.has(m.title);
+      try { m.play = m.play ? JSON.parse(m.play) : null; } catch { m.play = null; }
     }
     e.terms = terms;
   }
@@ -806,7 +813,76 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
     catalog = await all(ctx.db, "SELECT code,title,audience,summary FROM courses WHERE status='published' ORDER BY sort,id");
   }
   const s = await getSettings(ctx.db);
-  return json({ student: ctx.student, enrolments, catalog, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs: s.ai_mentor_enabled === "1" });
+  const aiLabs = s.ai_mentor_enabled === "1";
+  return json({ student: ctx.student, enrolments, catalog, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs,
+    aiTutor: aiLabs && enrolments.some((e) => e.course_id && !e.locked), stats: await studentStats(ctx.db, ctx.student.id) });
+});
+// ---------------------------------------------------------------- progress, XP and streaks
+const XP = { lesson: 10, live: 20, lab: 30, task: 30, check: 15, project: 100 };
+// Study days roll over at 19:00 UTC: about midnight in the UAE and India.
+const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+async function addActivity(db, sid, xp = 0, practice = 0) {
+  await run(db, `INSERT INTO activity (student_id,day,xp,practice) VALUES (?,?,?,?)
+    ON CONFLICT(student_id,day) DO UPDATE SET xp=xp+excluded.xp, practice=MAX(practice,excluded.practice)`, sid, today(), xp, practice);
+}
+async function studentStats(db, sid) {
+  const days = await all(db, "SELECT day,xp,practice FROM activity WHERE student_id=? ORDER BY day DESC LIMIT 400", sid);
+  const total = await one(db, "SELECT COALESCE(SUM(xp),0) AS xp FROM activity WHERE student_id=?", sid);
+  const set = new Set(days.map((d) => d.day));
+  const d = new Date(today() + "T00:00:00Z");
+  if (!set.has(today())) d.setUTCDate(d.getUTCDate() - 1); // a streak stays alive until the end of today
+  let streak = 0;
+  while (set.has(d.toISOString().slice(0, 10))) { streak++; d.setUTCDate(d.getUTCDate() - 1); }
+  const t = days.find((x) => x.day === today());
+  return { xp: total.xp, streak, activeToday: !!t, practiceToday: !!(t && t.practice) };
+}
+// The module, its course, and whether this student has it fully open (confirmed term or full access) or only previews it.
+async function studentModule(ctx, id) {
+  const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course
+    FROM modules m JOIN terms t ON t.id=m.term_id JOIN courses c ON c.id=t.course_id WHERE m.id=? AND m.status='published'`, id);
+  if (!m) throw new HttpError(404, "Module not found");
+  const open = await one(ctx.db, `SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND (
+      (status IN ('confirmed','completed') AND (term_number=0 OR term_number=?)) OR (full_access=1 AND status!='cancelled'))`,
+    ctx.student.id, m.course_id, m.term_number);
+  const preview = open ? null : await one(ctx.db, "SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND status='pending'", ctx.student.id, m.course_id);
+  if (!open && !preview) throw new HttpError(403, "This module is not part of your enrolment");
+  return { m, open: !!open };
+}
+route("POST", "/api/student/progress/:id", { student: true }, async (ctx) => {
+  const { m, open } = await studentModule(ctx, ctx.params.id);
+  if (!open && m.kind !== "lesson") throw new HttpError(403, "This unlocks when your enrolment is confirmed");
+  const score = num(ctx.body.score, { min: 0, max: 20, name: "score" });
+  const r = await run(ctx.db, "INSERT OR IGNORE INTO progress (student_id,course_id,module_key,score,done_at) VALUES (?,?,?,?,?)",
+    ctx.student.id, m.course_id, m.title, score, now());
+  const gained = r.meta.changes ? (XP[m.kind] || 10) + (m.kind === "lesson" ? 2 * Math.min(score, 6) : 0) : 0;
+  if (!r.meta.changes) await run(ctx.db, "UPDATE progress SET score=MAX(COALESCE(score,0),?) WHERE student_id=? AND course_id=? AND module_key=?", score, ctx.student.id, m.course_id, m.title);
+  await addActivity(ctx.db, ctx.student.id, gained);
+  return json({ ok: true, gained, stats: await studentStats(ctx.db, ctx.student.id) });
+});
+// Daily 5-minute practice: XP once a day.
+route("POST", "/api/student/practice", { student: true }, async (ctx) => {
+  const score = num(ctx.body.score, { min: 0, max: 10, name: "score" });
+  const st = await studentStats(ctx.db, ctx.student.id);
+  const gained = st.practiceToday ? 0 : 5 + 2 * score;
+  await addActivity(ctx.db, ctx.student.id, gained, 1);
+  return json({ ok: true, gained, stats: await studentStats(ctx.db, ctx.student.id) });
+});
+// Ask Aii: a tutor chat about the module the student is on (or the course), for students with an open enrolment.
+route("POST", "/api/student/tutor", { student: true }, async (ctx) => {
+  let m;
+  if (ctx.body.module_id) {
+    const r = await studentModule(ctx, num(ctx.body.module_id, { min: 1, name: "module" }));
+    if (!r.open) throw new HttpError(403, "Ask Aii unlocks when your enrolment is confirmed.");
+    m = r.m;
+  } else {
+    const c = await one(ctx.db, `SELECT c.id AS course_id, c.title AS course, c.summary FROM enrolments e JOIN courses c ON c.id=e.course_id
+      WHERE e.student_id=? AND (e.status IN ('confirmed','completed') OR (e.full_access=1 AND e.status!='cancelled')) ORDER BY e.id LIMIT 1`, ctx.student.id);
+    if (!c) throw new HttpError(403, "Ask Aii unlocks when your enrolment is confirmed.");
+    m = { ...c, title: c.course, kind: "course", term: "", content: "" };
+  }
+  const reply = await aiLabReply(ctx, m, ctx.body.messages, "tutor");
+  await addActivity(ctx.db, ctx.student.id);
+  return json(reply);
 });
 // AI live lab: the student chats with the AI that runs the module's lab, check or task brief.
 route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
@@ -818,6 +894,7 @@ route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
     ctx.student.id, m.course_id, m.term_number);
   if (!enrolled) throw new HttpError(403, "This lab is not part of your enrolment");
   const reply = await aiLabReply(ctx, m, ctx.body.messages);
+  await addActivity(ctx.db, ctx.student.id);
   return json(reply);
 });
 route("POST", "/api/student/password", { student: true }, async (ctx) => {

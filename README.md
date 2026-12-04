@@ -4,12 +4,12 @@
 
 ![Aii Academy](assets/aii-academy-logo.png)
 
-The Aii Academy website, admin console (LMS backend) and student portal. Hosted on Cloudflare Pages with Pages Functions and a D1 database. There is no build step.
+The Aii Academy website, admin console (LMS backend) and student portal. Hosted as a Cloudflare Worker with static assets and a D1 database. There is no build step.
 
 - Website: `/`
 - Admin console: `/admin/`
 - Student portal: `/student/`
-- API: `/api/...` (Pages Functions)
+- API: `/api/...` (served by the Worker)
 
 ## Files
 
@@ -19,9 +19,10 @@ The Aii Academy website, admin console (LMS backend) and student portal. Hosted 
   - `student/`: student portal
   - `assets/`: logo and favicon
   - `_headers`: security headers; keeps admin and student pages out of search engines
+- `src/worker.js`: Worker entry; sends `/api/*` to the API and serves everything else from `public/`
 - `functions/api/[[path]].js`: the API (admin, student and public routes)
 - `lib/`: shared server code (`util.js`: passwords, encryption, validation; `schema.js`: database tables and starter courses)
-- `wrangler.toml`: Cloudflare Pages settings (output directory, D1 database binding)
+- `wrangler.toml`: Worker settings (entry, static assets in `public/`, D1 database binding, `MAIL_FROM`)
 - `migrations/0001_init.sql`: the database schema, for reference (the API creates the tables itself)
 
 ## Brand
@@ -57,11 +58,11 @@ Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added l
 
 ## Admin backend setup (Cloudflare, one time)
 
-1. **Build settings and database.** `wrangler.toml` in the repo sets the build output directory (`public`) and connects the D1 database `aiiacademy` (id `4b0eb84d-ba0f-4669-81e5-214470d046c5`) as `DB`, for production and preview. Leave the build command empty. While this file exists, change bindings in the file, not in the dashboard. The tables are created automatically on first use.
+1. **Build settings and database.** In the Worker's **Settings → Build**, leave the build command empty and set the deploy command to `npx wrangler deploy`. `wrangler.toml` in the repo sets the Worker entry (`src/worker.js`), the static files (`public/`) and connects the D1 database `aiiacademy` (id `4b0eb84d-ba0f-4669-81e5-214470d046c5`) as `DB`, for production and preview. While this file exists, change bindings in the file, not in the dashboard. The tables are created automatically on first use.
 2. **Secrets.** In **Settings → Variables and Secrets**, add two **encrypted** variables (type Secret) for Production:
    - `ADMIN_SETUP_KEY`: any long password you choose. It is needed once, to create the owner account.
    - `ENCRYPTION_KEY`: a long random string (at least 32 characters). It encrypts the AI API keys stored in the database. **Never change or lose it**, or saved AI keys can no longer be read and must be added again.
-3. **Redeploy** (Deployments → Retry deployment, or push a commit), so the binding and secrets take effect.
+3. **Redeploy** (push a commit, or retry the latest build), so the binding and secrets take effect. Under **Settings → Domains & Routes**, add `aiiacademy.in` (and `www.aiiacademy.in`) as custom domains of the Worker.
 4. Open `https://aiiacademy.in/admin/`, enter the setup key, and create the owner account. The five courses are added with Term 1 and Term 2 and their modules (as drafts).
 
 ### Email login codes (Resend)
@@ -70,7 +71,7 @@ Students and staff can sign in with a 6-digit code sent to their email (password
 
 1. Create a free account at resend.com. Under **Domains**, add `aiiacademy.in` and add the DNS records it shows (in Cloudflare DNS). Wait until the domain shows **Verified**.
 2. In Resend, **API Keys → Create API key** with "Sending access".
-3. In Cloudflare Pages → aiiacademy → **Settings → Variables and Secrets**, add a **Secret** `RESEND_API_KEY` with that key (Production, and Preview if you want codes there too).
+3. In Cloudflare **Workers & Pages → aiiacademy → Settings → Variables and Secrets**, add a **Secret** `RESEND_API_KEY` with that key (Production, and Preview if you want codes there too).
 4. `MAIL_FROM` is already set in `wrangler.toml` to `Aii Academy <login@aiiacademy.in>`. To change the sender, edit it there (the domain must be the one verified in Resend). Optional: add `MAIL_REPLY_TO` to `[vars]`.
 5. Redeploy. Admin → **Settings → Email login codes** shows Connected; press **Send test email to me**.
 
@@ -103,7 +104,7 @@ Students sign in at `/student/` with an email code or password, and see their co
 
 ```bash
 printf 'ADMIN_SETUP_KEY=dev-setup-key\nENCRYPTION_KEY=dev-encryption-key-change-me-0123456789\n' > .dev.vars
-npx wrangler pages dev
+npx wrangler dev
 ```
 
 Then open http://localhost:8788/admin/. To try email codes locally, add `RESEND_API_KEY=...` to `.dev.vars` (`MAIL_FROM` comes from `wrangler.toml`). `.dev.vars` and `.wrangler/` are git-ignored.

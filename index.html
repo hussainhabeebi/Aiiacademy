@@ -50,11 +50,11 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 .logo small{display:block;font:500 10.5px/1.2 "Instrument Sans",sans-serif;color:var(--mut);letter-spacing:.01em;margin-top:3px}
 .links{display:flex;flex-wrap:wrap;gap:2px 14px}.links a{text-decoration:none;font-weight:500;padding:8px 2px;border-bottom:2px solid transparent}.links a.here{border-color:var(--teal)}
 </style>
-<div class="proto">Prototype of the Aii Academy portal (aiiacademy.in). Sample data; payments are simulated, not live.</div>
+<div class="proto">Prototype of the Aii Academy portal (aiiacademy.in). Sample data. Enrolment shows the fee; payment is collected by our team.</div>
 <nav>
 <a class="logo" href="#home" aria-label="Aii Academy home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="var(--brand)"/><path d="M50 6C54 38 62 46 94 50C62 54 54 62 50 94C46 62 38 54 6 50C38 46 46 38 50 6Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#fff"/><path d="M50 30C52 44 56 48 70 50C56 52 52 56 50 70C48 56 44 52 30 50C44 48 48 44 50 30Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="var(--brand)"/></svg><span>Aii<span class="inf">∞</span> Academy<small>Orchestrating Data with Intelligence</small></span></a>
 <div class="links" id="links">
-<a href="#home">Home</a><a href="#courses">Courses</a><a href="#tools">Tools</a><a href="#mentor">Mentor</a><a href="#path">My path</a><a href="#passport">Skill passport</a><a href="#earn">Earn</a><a href="#business">For business</a>
+<a href="#home">Home</a><a href="#courses">Courses</a><a href="#features">Features</a><a href="#tools">Tools</a><a href="#mentor">Mentor</a><a href="#path">My path</a><a href="#passport">Skill passport</a><a href="#earn">Earn</a><a href="#business">For business</a>
 </div>
 <a class="btn" href="#checkout" style="min-height:40px">Enrol</a>
 </nav>
@@ -125,7 +125,7 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <h2 style="margin-top:40px">Plans and fees</h2>
 <div class="cur" role="group" aria-label="Currency"><button id="c-in" aria-pressed="true">India (INR)</button><button id="c-ae" aria-pressed="false">UAE (AED)</button></div>
 <div class="scroll"><table class="plans"><thead><tr><th>Plan</th><th>What's included</th><th style="text-align:right">Fee</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
-<p class="sample" style="margin-top:10px">Suggested launch prices, plus GST (India) or VAT (UAE) at checkout.</p>
+<p class="sample" style="margin-top:10px">Suggested launch prices, plus GST (India) or VAT (UAE), shown when you enrol.</p>
 </div></div>
 </section>
 
@@ -239,13 +239,12 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 .opt{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;cursor:pointer}.opt:has(input:checked){border-color:var(--teal);background:var(--tealbg)}.opt input{width:20px;min-height:20px;margin-top:3px;accent-color:var(--teal)}.opt b{display:block}
 .sum{position:sticky;top:84px}.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row.tot{border-top:2px solid var(--ink);margin-top:8px;padding-top:12px;font-weight:700;font-size:20px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0 14px}
-.over{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;z-index:20;padding:16px}.over.on{display:grid}
-.over .card{max-width:380px;text-align:center}.spin{width:42px;height:42px;border:4px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:8px auto 14px;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
 @media(max-width:820px){.co{grid-template-columns:minmax(0,1fr)}.sum{position:static}}
 </style>
 <div class="band"><div class="wrap">
-<h1>Enrol and pay</h1>
-<div class="steps"><span class="on">1 Choose plan</span><span class="on">2 Your details</span><span class="on">3 Pay securely</span></div>
+<h1>Enrol</h1>
+<p>Choose your course and plan, see the full amount, and send your details. No payment is taken online: our team contacts you on WhatsApp to confirm your seat and collect the fee.</p>
+<div class="steps"><span class="on">1 Choose plan</span><span class="on">2 Your details</span><span class="on">3 Submit</span></div>
 <form class="co" id="pay">
 <div>
 <h3>1. Course and plan</h3>
@@ -255,47 +254,63 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <h3 style="margin-top:24px">2. Your details</h3>
 <div class="two"><div><label for="f-name">Full name</label><input id="f-name" autocomplete="name" required></div><div><label for="f-wa">WhatsApp number</label><input id="f-wa" type="tel" autocomplete="tel" placeholder="+91 or +971" required></div></div>
 <div class="two"><div><label for="f-mail">Email</label><input id="f-mail" type="email" autocomplete="email" required></div><div><label for="f-tax" id="f-tax-l">GSTIN (optional, for business invoice)</label><input id="f-tax"></div></div>
-<h3 style="margin-top:24px">3. Payment method</h3>
-<div id="gw"></div>
-<p class="mut" style="font-size:14px">You will be sent to the gateway's own secure page to pay. Aii Academy never sees or stores your card details.</p>
+<label for="f-note">Anything we should know? (optional)</label><textarea id="f-note" rows="3" placeholder="Preferred batch timing, questions about the course"></textarea>
+<h3 style="margin-top:24px">3. How payment works</h3>
+<div class="card" style="padding:16px"><ol style="margin:0;padding-left:20px"><li>Submit this form. Nothing is charged here.</li><li>Our team messages you on WhatsApp within one working day to confirm your seat and share how to pay.</li><li>Once the fee is received, you get your portal login, invoice and batch details.</li></ol></div>
 </div>
 <aside class="card sum">
-<h3>Order summary</h3>
+<h3>Fee summary</h3>
 <div class="row"><span id="s-item">Course</span><span id="s-base" class="nw"></span></div>
 <div class="row" id="s-disc-row" style="display:none;color:var(--ok)"><span>Coupon LAUNCH20</span><span id="s-disc" class="nw"></span></div>
 <div class="row"><span id="s-tax-l">GST 18%</span><span id="s-tax" class="nw"></span></div>
-<div class="row tot"><span>Total</span><span id="s-tot" class="nw"></span></div>
+<div class="row tot"><span>Amount payable</span><span id="s-tot" class="nw"></span></div>
 <label for="f-cp">Coupon</label><div style="display:flex;gap:8px"><input id="f-cp" placeholder="Try LAUNCH20"><button class="btn ghost" type="button" id="cp-go">Apply</button></div>
 <p id="cp-msg" class="mut" style="font-size:14px;margin:6px 0 0" aria-live="polite"></p>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:14px"><input type="checkbox" id="f-ok" required style="width:20px;min-height:20px;accent-color:var(--teal)"><span>I agree to the terms and the 7-day refund policy</span></label>
-<button class="btn" style="width:100%;margin-top:14px" type="submit" id="paybtn">Pay</button>
-<p class="sample" style="margin-top:10px">Simulated payment for this prototype.</p>
+<button class="btn" style="width:100%;margin-top:14px" type="submit" id="paybtn">Submit enrolment</button>
+<p class="sample" style="margin-top:10px">No online payment. The fee is collected by the Aii Academy team.</p>
 </aside>
 </form>
 </div></div>
-<div class="over" id="over"><div class="card"><div class="spin"></div><h3 id="o-t">Connecting to Razorpay</h3><p class="mut" id="o-s">Complete the payment on the gateway page.</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" id="o-ok">Simulate success</button><button class="btn ghost" id="o-no">Simulate failure</button></div></div></div>
 </section>
 
-<!-- SUCCESS / FAIL -->
-<section class="view" id="v-payment-success">
+<!-- ENROLMENT RECEIVED -->
+<section class="view" id="v-enrolled">
 <div class="band"><div class="wrap" style="max-width:720px">
-<span class="tag" style="background:color-mix(in srgb,var(--ok) 18%,var(--bg));color:var(--ok)">Payment successful</span>
-<h1 style="margin-top:12px">You're enrolled. Your mentor will message you on WhatsApp now.</h1>
-<div class="card"><div class="row"><span>Receipt</span><b id="r-id"></b></div><div class="row"><span>Course</span><b id="r-c"></b></div><div class="row"><span>Paid via</span><b id="r-g"></b></div><div class="row tot"><span>Amount paid</span><span id="r-a"></span></div></div>
+<span class="tag" style="background:color-mix(in srgb,var(--ok) 18%,var(--bg));color:var(--ok)">Enrolment received</span>
+<h1 style="margin-top:12px" id="r-h">Thank you. Your seat is reserved.</h1>
+<p>Our team will message you on WhatsApp within one working day to confirm your seat and collect the fee.</p>
+<div class="card"><div class="row"><span>Reference</span><b id="r-id"></b></div><div class="row"><span>Course</span><b id="r-c"></b></div><div class="row"><span>Payment</span><b>Pending, collected by our team</b></div><div class="row tot"><span>Amount payable</span><span id="r-a"></span></div></div>
 <h3 style="margin-top:24px">What happens next</h3>
-<ol><li>WhatsApp welcome message with your portal login</li><li>Your lab company is set up within 10 minutes</li><li>Invoice emailed with your GST or VAT details</li><li>Join the batch group and your first live class</li></ol>
-<a class="btn" href="#path">Go to my path</a>
-</div></div>
-</section>
-<section class="view" id="v-payment-failed">
-<div class="band"><div class="wrap" style="max-width:720px">
-<span class="tag" style="background:color-mix(in srgb,var(--red) 16%,var(--bg));color:var(--red)">Payment not completed</span>
-<h1 style="margin-top:12px">No money was taken. You can try again or pay another way.</h1>
-<p>If your account was debited, it is refunded automatically by the bank, usually within 5 to 7 working days. Our team can also send a payment link on WhatsApp.</p>
-<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#checkout">Try again</a><a class="btn ghost" href="#mentor">Ask for help</a></div>
+<ol><li>WhatsApp message from the Aii Academy team</li><li>Pay the amount above, using the details the team shares</li><li>Payment confirmed: portal login, invoice with your GST or VAT details, and batch group</li><li>Your lab company is set up and you join your first live class</li></ol>
+<p class="mut" style="font-size:14px">Keep your reference number. Quote it when you pay.</p>
+<a class="btn" href="#home">Back to home</a>
 </div></div>
 </section>
 
+
+<!-- FEATURES -->
+<section class="view" id="v-features">
+<style>
+.fl{margin:0;padding-left:20px}.fl li{margin:6px 0}.fl a{text-decoration-color:color-mix(in srgb,var(--teal) 45%,transparent);text-underline-offset:3px}
+.plan{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut);margin-left:4px;white-space:nowrap}
+.fgrid{columns:3 300px;column-gap:16px}.fgrid .card{break-inside:avoid;margin-bottom:16px}
+</style>
+<div class="band"><div class="wrap">
+<h1>Everything in Aii Academy</h1>
+<p>What the portal does today, and what is coming next. Open any linked item to try it.</p>
+<div class="fgrid">
+<div class="card"><h3>Learning</h3><ul class="fl"><li><a href="#mentor">Lifelong AI mentor, on the portal and on WhatsApp</a></li><li><a href="#mentor">Mentor explains in Malayalam or English</a></li><li><a href="#path">Personal pace path: progress skill by skill, not by fixed grades</a></li><li><a href="#path">Online lab with planted mistakes to find and fix</a></li><li><a href="#simoffice">AI SimOffice: a virtual company with an AI boss, tasks and reviews</a></li><li><a href="#daily-check">2-minute daily check with instant feedback</a></li><li><a href="#roleplay">AI role-play coach: job interview, angry customer, salary talk</a></li><li><a href="#startup">Startup sandbox: pitch an idea to three AI investors</a></li><li><a href="#money">First salary simulator: budget and savings calculator</a></li><li>Live classes with recordings, transcripts and recaps <span class="plan">Planned</span></li><li>Curiosity-first mini-courses built around the learner's own questions <span class="plan">Planned</span></li></ul></div>
+<div class="card"><h3>Proof of skill</h3><ul class="fl"><li><a href="#daily-check">Continuous assessment instead of final exams</a></li><li><a href="#passport">Skill passport with QR verification</a></li><li>Work replay: recordings of how tasks were done <span class="plan">Planned</span></li><li>AI job interview by voice <span class="plan">Planned</span></li><li>Learning wallet: a lifelong record of verified skills from any source <span class="plan">Planned</span></li></ul></div>
+<div class="card"><h3>Careers and earning</h3><ul class="fl"><li><a href="#careers">Career explorer: roles, skills needed and your match percentage</a></li><li><a href="#earn">Earn page: paid micro-tasks and a wallet balance</a></li><li><a href="#earn">Local business projects</a></li><li>Gulf job radar matching UAE and GCC job posts <span class="plan">Planned</span></li></ul></div>
+<div class="card"><h3>Support and wellbeing</h3><ul class="fl"><li><a href="#coach">Coach radar showing who is stuck, inactive or ahead</a></li><li><a href="#wellbeing">Private wellbeing check-in with a coach alert</a></li><li><a href="#parents">Weekly family note in English and Malayalam, sent only with the learner's consent</a></li><li><a href="#mentor">Handover to a human coach from the mentor chat</a></li></ul></div>
+<div class="card"><h3>Free lead tools</h3><ul class="fl"><li><a href="#skill-score">AI Skill Score: 5 questions, a score out of 100 and the 3 skills to learn first</a></li><li><a href="#tools">Tools hub linking all 15 tools</a></li></ul></div>
+<div class="card"><h3>For businesses</h3><ul class="fl"><li><a href="#business">Post paid tasks or projects</a></li><li><a href="#business">Request a private staff batch</a></li><li><a href="#business">Hire certified learners and search passports</a></li><li>Hire by challenge <span class="plan">Planned</span></li><li>Student AI audits for local businesses <span class="plan">Planned</span></li></ul></div>
+<div class="card"><h3>Enrolment and fees</h3><ul class="fl"><li><a href="#checkout">Enrolment form with course and plan selection</a></li><li><a href="#checkout">GST 18% for India and VAT 5% for the UAE, added automatically</a></li><li><a href="#checkout">Coupons (demo code LAUNCH20)</a></li><li><a href="#checkout">Amount payable shown up front; no online payment on the portal</a></li><li><a href="#checkout">Fees collected manually by the Aii Academy team, confirmed on WhatsApp</a></li><li><a href="#checkout">Enrolment reference and next-steps page after submitting</a></li><li>Online payment gateways (Razorpay, Stripe, Tabby) <span class="plan">Planned</span></li></ul></div>
+<div class="card"><h3>Admin and platform</h3><ul class="fl"><li>One WhatsApp number for enquiries, reminders, tutoring, fee follow-up and mentor chat (via Leadvyne)</li><li><a href="#tools">Live curriculum updates driven by job-market demand</a></li><li>Admin console for batches, enrolments, fee collection, campaigns and analytics <span class="plan">Planned</span></li><li>Privacy rules: opt-in mood signals, learner-controlled passport, appeals against any AI score <span class="plan">Planned</span></li></ul></div>
+</div>
+</div></div>
+</section>
 
 <!-- TOOLS HUB -->
 <section class="view" id="v-tools">
@@ -440,7 +455,7 @@ input[type=range]{padding:0;border:0;min-height:30px;accent-color:var(--teal)}
 </style>
 
 <style>footer{border-top:1px solid var(--line);font-size:14px}footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}</style>
-<footer class="band"><div class="wrap"><div><b>Aii Academy</b><br>Orchestrating Data with Intelligence.<br>Learn AI from people who actually build it.</div><div><a href="https://aiiacademy.in/">aiiacademy.in</a><br>Kerala · Dubai</div><div><a href="#courses">Courses</a> · <a href="#tools">Tools</a> · <a href="#business">For business</a> · <a href="#checkout">Enrol</a></div></div></footer>
+<footer class="band"><div class="wrap"><div><b>Aii Academy</b><br>Orchestrating Data with Intelligence.<br>Learn AI from people who actually build it.</div><div><a href="https://aiiacademy.in/">aiiacademy.in</a><br>Kerala · Dubai</div><div><a href="#courses">Courses</a> · <a href="#features">Features</a> · <a href="#tools">Tools</a> · <a href="#business">For business</a> · <a href="#checkout">Enrol</a></div></div></footer>
 
 <script src="js/app.js"></script>
 </body>

@@ -1,6 +1,6 @@
 {
 const $=id=>document.getElementById(id);
-const P={in:{cur:"₹",tax:.18,taxL:"GST 18%",idL:"GSTIN (optional, for business invoice)",gw:[["razorpay","Razorpay","UPI, cards, net banking, wallets"],["razorpay-emi","Razorpay EMI","Card or cardless EMI, 3 to 12 months"]]},ae:{cur:"AED ",tax:.05,taxL:"VAT 5%",idL:"TRN (optional, for business invoice)",gw:[["stripe","Stripe","Cards, Apple Pay, Google Pay"],["tabby","Tabby","Split into 4 payments, no interest"]]}};
+const P={in:{cur:"₹",tax:.18,taxL:"GST 18%",idL:"GSTIN (optional, for business invoice)"},ae:{cur:"AED ",tax:.05,taxL:"VAT 5%",idL:"TRN (optional, for business invoice)"}};
 const PLANS=[["self","Self-paced","Recordings, lab, AI mentor, skill passport",{in:4999,ae:499}],["live","Live batch","Everything + live classes, coach, virtual company, demo day",{in:14999,ae:1499}]];
 const CO=[
 ["acc","AI Accounts Officer","For accountants",["AI and prompting for finance","Invoice and receipt capture","Bank reconciliation, expense categories","UAE VAT and India GST prep with AI checks","MIS reports from Tally, Zoho, Odoo data","Capstone: automate one month-end task"],"NextAi Accountant sandbox with sample ledgers."],
@@ -14,7 +14,7 @@ $("f-course").innerHTML=CO.map(c=>`<option value="${c[0]}">${c[1]}</option>`).jo
 const fmt=(r,n)=>P[r].cur+Math.round(n).toLocaleString(r=="in"?"en-IN":"en-US");
 let region="in",disc=0,last={};
 // routing
-const views=["home","courses","tools","skill-score","simoffice","daily-check","coach","careers","money","roleplay","parents","wellbeing","startup","mentor","path","passport","earn","business","checkout","payment-success","payment-failed"];
+const views=["home","courses","tools","skill-score","simoffice","daily-check","coach","careers","money","roleplay","parents","wellbeing","startup","mentor","path","passport","earn","business","features","checkout","enrolled"];
 document.getElementById("course-cards").addEventListener("click",e=>{const a=e.target.closest("[data-course]");if(a){$("f-course").value=a.dataset.course;sum()}});
 const go=()=>{let h=location.hash.slice(1);if(!views.includes(h))h="home";document.querySelectorAll(".view").forEach(v=>v.classList.toggle("on",v.id=="v-"+h));document.querySelectorAll("#links a").forEach(a=>a.classList.toggle("here",a.getAttribute("href")=="#"+h));window.scrollTo(0,0)};
 addEventListener("hashchange",go);
@@ -25,16 +25,13 @@ $("c-in").onclick=()=>setReg("in");$("c-ae").onclick=()=>setReg("ae");
 document.querySelectorAll("[data-course]").forEach(a=>a.addEventListener("click",()=>{$("f-course").value=a.dataset.course;sum()}));
 // checkout
 const opts=()=>{const sel=document.querySelector("input[name=plan]:checked")?.value||"live";$("plan-opts").innerHTML=PLANS.map(p=>`<label class="opt"><input type="radio" name="plan" value="${p[0]}" ${p[0]==sel?"checked":""}><span><b>${p[1]} · ${fmt(region,p[3][region])}</b><span class="mut">${p[2]}</span></span></label>`).join("");
-$("gw").innerHTML=P[region].gw.map((g,i)=>`<label class="opt"><input type="radio" name="gw" value="${g[0]}" ${i?"":"checked"}><span><b>${g[1]}</b><span class="mut">${g[2]}</span></span></label>`).join("");
 $("f-tax-l").textContent=P[region].idL;sum()};
 const sum=()=>{const pid=document.querySelector("input[name=plan]:checked")?.value||"live";const p=PLANS.find(x=>x[0]==pid);const base=p[3][region],d=base*disc,tax=(base-d)*P[region].tax,tot=base-d+tax;
-$("s-item").textContent=C[$("f-course").value]+", "+p[1];$("s-base").textContent=fmt(region,base);$("s-disc-row").style.display=disc?"flex":"none";$("s-disc").textContent="− "+fmt(region,d);$("s-tax-l").textContent=P[region].taxL;$("s-tax").textContent=fmt(region,tax);$("s-tot").textContent=fmt(region,tot);$("paybtn").textContent="Pay "+fmt(region,tot);
-const g=document.querySelector("input[name=gw]:checked");last={course:C[$("f-course").value]+", "+p[1],amt:fmt(region,tot),gw:g?g.closest("label").querySelector("b").textContent:""}};
+$("s-item").textContent=C[$("f-course").value]+", "+p[1];$("s-base").textContent=fmt(region,base);$("s-disc-row").style.display=disc?"flex":"none";$("s-disc").textContent="− "+fmt(region,d);$("s-tax-l").textContent=P[region].taxL;$("s-tax").textContent=fmt(region,tax);$("s-tot").textContent=fmt(region,tot);$("paybtn").textContent="Submit enrolment · "+fmt(region,tot);
+last={course:C[$("f-course").value]+", "+p[1],amt:fmt(region,tot)}};
 $("f-region").onchange=e=>setReg(e.target.value);$("f-course").onchange=sum;$("pay").addEventListener("change",sum);
 $("cp-go").onclick=()=>{const v=$("f-cp").value.trim().toUpperCase();if(v=="LAUNCH20"){disc=.2;$("cp-msg").textContent="20% launch discount applied."}else{disc=0;$("cp-msg").textContent=v?"That code isn't valid.":"Enter a code first."}sum()};
-$("pay").addEventListener("submit",e=>{e.preventDefault();sum();$("o-t").textContent="Connecting to "+last.gw;$("over").classList.add("on")});
-const done=ok=>{$("over").classList.remove("on");if(ok){$("r-id").textContent="AIA-"+Date.now().toString().slice(-8);$("r-c").textContent=last.course;$("r-g").textContent=last.gw;$("r-a").textContent=last.amt;location.hash="payment-success"}else location.hash="payment-failed"};
-$("o-ok").onclick=()=>done(true);$("o-no").onclick=()=>done(false);
+$("pay").addEventListener("submit",e=>{e.preventDefault();sum();const nm=$("f-name").value.trim().split(/\s+/)[0];$("r-h").textContent=(nm?"Thank you, "+nm+". ":"Thank you. ")+"Your seat is reserved.";$("r-id").textContent="AIA-"+Date.now().toString().slice(-8);$("r-c").textContent=last.course;$("r-a").textContent=last.amt;location.hash="enrolled";scrollTo(0,0)});
 // mentor chat
 const R={"what should i learn today?":"Today: 10 minutes on bank reconciliation, then find the last planted mistake in your November ledger. After that, a 2-minute teach-back on input VAT.","explain vat simply":"VAT is tax added at each step of a sale. You collect it on what you sell (output VAT), subtract what you paid on what you bought (input VAT), and pay the difference. In the UAE the rate is 5%.","my progress":"4 of 12 skills mastered. Bank reconciliation is 2 of 3 tasks done. Your virtual company internship unlocks after the VAT skill.","explain vat in malayalam":"VAT എന്നത് ഓരോ വിൽപ്പനയിലും ചേർക്കുന്ന നികുതിയാണ്. നിങ്ങൾ വിൽക്കുമ്പോൾ VAT ഈടാക്കുന്നു, വാങ്ങുമ്പോൾ VAT നൽകുന്നു. ഈ രണ്ടിന്റെയും വ്യത്യാസമാണ് സർക്കാരിന് അടയ്ക്കേണ്ടത്. UAE-യിൽ നിരക്ക് 5% ആണ്.","talk to a coach":"I've passed your chat to Coach Anwar with your lab history attached. Expect a reply on WhatsApp within 2 hours."};
 const add=(t,me)=>{const d=document.createElement("div");d.className="m"+(me?" me":"");d.textContent=t;$("log").appendChild(d);$("log").scrollTop=1e6};

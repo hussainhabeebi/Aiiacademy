@@ -774,21 +774,33 @@ route("POST", "/api/student/logout", {}, async (ctx) => {
   return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, "x", 0) });
 });
 route("GET", "/api/student/me", { student: true }, async (ctx) => {
+  // Confirmed enrolments open everything. Pending ones (fee not yet confirmed) show the course intro,
+  // the full curriculum and the lessons; live class links, AI labs, AI checks and projects stay locked.
   const enrolments = await all(ctx.db, `SELECT e.id,e.ref,e.course_id,e.term_number,e.plan,e.region,e.amount_payable,e.status,
-      COALESCE(c.title,e.course_label) AS course, b.name AS batch, b.start_date, b.schedule,
+      COALESCE(c.title,e.course_label) AS course, c.summary AS course_summary, c.lab AS course_lab, c.audience,
+      b.name AS batch, b.start_date, b.schedule,
       COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
     FROM enrolments e LEFT JOIN courses c ON c.id=e.course_id LEFT JOIN batches b ON b.id=e.batch_id
-    WHERE e.student_id=? AND e.status IN ('confirmed','completed') ORDER BY e.id`, ctx.student.id);
+    WHERE e.student_id=? AND e.status IN ('confirmed','completed','pending') ORDER BY (e.status='pending'), e.id`, ctx.student.id);
   for (const e of enrolments) {
+    e.locked = e.status === "pending";
     if (!e.course_id) { e.terms = []; continue; }
-    const terms = await all(ctx.db, "SELECT id,number,title,description,weeks,tools FROM terms WHERE course_id=? AND (?=0 OR number=?) ORDER BY number", e.course_id, e.term_number, e.term_number);
+    const terms = await all(ctx.db, "SELECT id,number,title,description,weeks,tools FROM terms WHERE course_id=? AND (?=1 OR ?=0 OR number=?) ORDER BY number",
+      e.course_id, e.locked ? 1 : 0, e.term_number, e.term_number);
     for (const t of terms) {
-      t.modules = await all(ctx.db, "SELECT id,title,kind,summary,CASE WHEN kind IN ('lab','task','check') THEN '' ELSE content END AS content,video_url,tools,minutes FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id", t.id);
+      t.modules = await all(ctx.db, `SELECT id,title,kind,summary,
+          CASE WHEN kind IN ('lab','task','check') OR (?=1 AND kind='project') THEN '' ELSE content END AS content,
+          CASE WHEN ?=1 THEN NULL ELSE video_url END AS video_url, tools, minutes
+        FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id`, e.locked ? 1 : 0, e.locked ? 1 : 0, t.id);
     }
     e.terms = terms;
   }
+  let catalog = [];
+  if (!enrolments.length) {
+    catalog = await all(ctx.db, "SELECT code,title,audience,summary FROM courses WHERE status='published' ORDER BY sort,id");
+  }
   const s = await getSettings(ctx.db);
-  return json({ student: ctx.student, enrolments, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs: s.ai_mentor_enabled === "1" });
+  return json({ student: ctx.student, enrolments, catalog, academy: { name: s.academy_name, whatsapp: s.whatsapp }, aiLabs: s.ai_mentor_enabled === "1" });
 });
 // AI live lab: the student chats with the AI that runs the module's lab, check or task brief.
 route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {

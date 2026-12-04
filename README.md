@@ -1,12 +1,24 @@
-# Aiingo AI Academy portal (prototype)
+# Aii Academy portal (prototype)
 
-A clickable front-end prototype of the Aiingo AI Academy portal. Open `index.html` in any browser; no build step or server is needed.
+**Orchestrating Data with Intelligence** · [aiiacademy.in](https://aiiacademy.in)
+
+![Aii Academy](assets/aii-academy-logo.png)
+
+A clickable front-end prototype of the Aii Academy portal. Open `index.html` in any browser; no build step or server is needed.
 
 ## Files
 
 - `index.html`: all pages and styles
 - `js/app.js`: routing, checkout, mentor chat and the 15 tools
+- `assets/`: logo (PNG badge, SVG lockup) and favicon
+- `CNAME`: custom domain `aiiacademy.in` for GitHub Pages
 - `README.md`: this file
+
+## Brand
+
+- Primary colour: royal purple `#420490` (lavender `#b9a0f5` in dark mode)
+- Display font: Outfit; text font: Instrument Sans
+- Logo mark: white four-point star on a purple disc
 
 ## Pages (open with the # link)
 

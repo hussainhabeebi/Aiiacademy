@@ -49,7 +49,7 @@ $("skills").innerHTML=SK.map(s=>`<div class="sk ${s[1]}"><b>${s[0]}</b><span sty
 {let s=4182,cells="";const f=(x,y)=>`<rect x="${x}" y="${y}" width="7" height="7" fill="#141414"/><rect x="${x+1}" y="${y+1}" width="5" height="5" fill="#fff"/><rect x="${x+2}" y="${y+2}" width="3" height="3" fill="#141414"/>`;
 for(let y=0;y<25;y++)for(let x=0;x<25;x++){if((x<8&&y<8)||(x>16&&y<8)||(x<8&&y>16))continue;s=s*16807%2147483647;if(s%2)cells+=`<rect x="${x}" y="${y}" width="1" height="1" fill="#141414"/>`}
 $("qr").innerHTML=cells+f(0,0)+f(18,0)+f(0,18)}
-$("share").addEventListener("click",e=>{e.preventDefault();navigator.clipboard?.writeText("aiingo.com/passport/AIA-KL-2026-0418").then(()=>e.target.textContent="Link copied",()=>e.target.textContent="aiingo.com/passport/AIA-KL-2026-0418")});
+$("share").addEventListener("click",e=>{e.preventDefault();navigator.clipboard?.writeText("aiiacademy.in/passport/AIA-KL-2026-0418").then(()=>e.target.textContent="Link copied",()=>e.target.textContent="aiiacademy.in/passport/AIA-KL-2026-0418")});
 document.querySelectorAll("[data-take]").forEach(b=>b.addEventListener("click",()=>{b.textContent="Taken";b.disabled=true}));
 $("biz").addEventListener("submit",e=>{e.preventDefault();$("b-ok").textContent="Thanks. The partnerships team will reply on WhatsApp within one working day."});
 
@@ -70,7 +70,7 @@ const TOOLS=[
 ["startup","Startup sandbox","Test an idea and pitch to AI investors","Entrepreneurship"],
 ["mentor","Mother-tongue tutor","Explanations in Malayalam or English","Language"],
 ["earn","Local business projects","Solve real problems for local firms","Real projects"]];
-$("tgrid").innerHTML=TOOLS.map((t,i)=>`<a class="tl" href="#${t[0]}"><em>${i+1}. ${t[3]}</em><b>${t[1]}</b><small>${t[2]}</small></a>`).join("")+`<a class="tl" href="#skill-score" style="border-color:var(--gold)"><em>Free</em><b>AI Skill Score</b><small>Your AI readiness in 5 minutes</small></a>`;
+$("tgrid").innerHTML=TOOLS.map((t,i)=>`<a class="tl" href="#${t[0]}"><em>${i+1}. ${t[3]}</em><b>${t[1]}</b><small>${t[2]}</small></a>`).join("")+`<a class="tl" href="#skill-score" style="border-color:var(--teal)"><em>Free</em><b>AI Skill Score</b><small>Your AI readiness in 5 minutes</small></a>`;
 
 // Skill score
 const SQ=[["How often do you use AI tools at work?",["Never","Sometimes","Daily"]],["Can you write a prompt that gets a usable result first time?",["No","Sometimes","Usually"]],["Have you automated any task (reports, follow-ups, entries)?",["No","One or two","Several"]],["Do you check AI output for errors before using it?",["No","Sometimes","Always"]],["Could you explain to your manager how AI saves time in your role?",["No","Roughly","Clearly"]]];

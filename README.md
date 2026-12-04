@@ -81,6 +81,20 @@ The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 
 - **XP**: lesson 10 (+2 per correct answer, up to 6), live class 20, AI lab or task 30, AI check 15, project 100, daily practice 5 + 2 per correct answer (once a day). Students mark live classes, labs and checks done themselves. Progress is kept by module title, so reloading the curriculum keeps it.
 - **Ask Aii**: a floating tutor on every screen that knows the lesson the student is on, with quick buttons (explain simply, shop example, Malayalam, quiz me). It uses the mentor model, the same daily message limit and monthly budget as the labs, and opens for students with a confirmed enrolment (or full access). It never sees lab, task or check briefs, so it can't hand out answers.
 
+### Five full courses, each with its own lab office
+
+All five courses have a full 12-week curriculum in `lib/curriculum/` (Term 1 weeks 1-5 by hand, Term 2 weeks 6-12 with AI and automation, week 12 capstone): lessons with story cards and games, two live classes a week, an AI live lab, daily AI checks, AI boss tasks and spot-the-mistake challenges. Each course has its own lab company and boss (`office` in the curriculum file), used by the story cards, Ask Aii, the AI labs, AI-made questions and the inbox job simulation:
+
+| Course | Lab company | Boss |
+| --- | --- | --- |
+| AI Accounts Officer (`acc`) | Al Noor Trading, Dubai and Kochi | Rahim, owner |
+| AI Sales Officer (`sal`) | Zaha Smart Homes, Dubai and Kochi | Meera Nair, sales manager |
+| AI Marketing Officer (`mkt`) | Spice Route Kitchen, Kochi and Dubai | Anjali Menon, founder |
+| AI Business Manager (`biz`) | Coastline Furniture, Kochi and Sharjah | Thomas Varghese, MD |
+| AI Startup Consultant (`sup`) | LaunchPad Studio, Kochi and Dubai | Sara Al Mansoori, senior partner |
+
+Games: swipe to sort, **make the call** (pick the best option in a situation), balance the books (accounts), and spot the mistake. On an existing site, open each course in the admin console and press **Load full curriculum** once (students' progress is kept, matched by module title).
+
 ### Learning science built into the portal
 
 - **Spaced repetition**: every game question is a review card in Leitner boxes (wrong → back tomorrow; right → 3, 7, 14, then 30 days; a right answer marked "guessing" doesn't move up). Daily practice serves due cards first, mixed across lessons (interleaving), and Today has a "Review my weak cards" button.

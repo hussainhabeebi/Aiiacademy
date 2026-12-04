@@ -33,17 +33,15 @@ A clickable front-end prototype of the Aii Academy portal. Open `index.html` in 
 
 - All names, messages, tasks, scores and prices are sample content.
 - The mentor, role-play coach and investor panel use scripted replies. In production they call an LLM API with course content (RAG).
-- The enrolment form is not yet connected to a back end: submitting shows the confirmation page but does not send the details anywhere.
+- Enrolments and business requests are delivered only as WhatsApp messages the user sends; nothing is stored on a server yet.
 
 ## Enrolment and fees
 
 There is no online payment. The enrolment page shows the course fee, any coupon, and GST (India, 18%) or VAT (UAE, 5%), then the amount payable. The learner submits their details and gets a reference number. The Aii Academy team then contacts them on WhatsApp, collects the fee manually and confirms the seat.
 
-To make enrolments reach the team, connect the form's submit handler (`#pay` in `js/app.js`) to one of:
+Submitting the form opens WhatsApp with the enrolment filled in (reference, name, contact, course and plan, country, coupon, GSTIN or TRN, amount payable, note), addressed to the academy's number **+91 92920 04435**. The learner presses send. The "For business" request form works the same way. To change the number, edit `WA` in `js/app.js` and the `wa.me` links in `index.html`.
 
-1. Leadvyne (learner record plus WhatsApp follow-up), or
-2. a form endpoint or Google Sheet, or
-3. a prefilled WhatsApp message to the academy's number (`https://wa.me/<number>?text=...`).
+Later, the form can also save each enrolment to Leadvyne or a sheet, so nothing depends on the learner pressing send.
 
 Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added later through each gateway's hosted checkout, with secret keys kept on a server.
 

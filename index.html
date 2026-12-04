@@ -227,7 +227,7 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <label for="b-name">Company name</label><input id="b-name" required>
 <label for="b-type">What do you need?</label><select id="b-type"><option>Post a paid micro-task</option><option>Private staff batch</option><option>Hire certified learners</option></select>
 <label for="b-msg">Details</label><textarea id="b-msg" rows="3"></textarea>
-<button class="btn" style="margin-top:14px" type="submit">Send request</button><p id="b-ok" class="mut" style="margin:10px 0 0" aria-live="polite"></p></form>
+<button class="btn" style="margin-top:14px" type="submit">Send request on WhatsApp</button><p id="b-ok" class="mut" style="margin:10px 0 0" aria-live="polite"></p></form>
 </div></div>
 </section>
 
@@ -243,7 +243,7 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 </style>
 <div class="band"><div class="wrap">
 <h1>Enrol</h1>
-<p>Choose your course and plan, see the full amount, and send your details. No payment is taken online: our team contacts you on WhatsApp to confirm your seat and collect the fee.</p>
+<p>Choose your course and plan, see the full amount, and send your details to us on WhatsApp. No payment is taken online: our team confirms your seat and collects the fee.</p>
 <div class="steps"><span class="on">1 Choose plan</span><span class="on">2 Your details</span><span class="on">3 Submit</span></div>
 <form class="co" id="pay">
 <div>
@@ -256,7 +256,7 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <div class="two"><div><label for="f-mail">Email</label><input id="f-mail" type="email" autocomplete="email" required></div><div><label for="f-tax" id="f-tax-l">GSTIN (optional, for business invoice)</label><input id="f-tax"></div></div>
 <label for="f-note">Anything we should know? (optional)</label><textarea id="f-note" rows="3" placeholder="Preferred batch timing, questions about the course"></textarea>
 <h3 style="margin-top:24px">3. How payment works</h3>
-<div class="card" style="padding:16px"><ol style="margin:0;padding-left:20px"><li>Submit this form. Nothing is charged here.</li><li>Our team messages you on WhatsApp within one working day to confirm your seat and share how to pay.</li><li>Once the fee is received, you get your portal login, invoice and batch details.</li></ol></div>
+<div class="card" style="padding:16px"><ol style="margin:0;padding-left:20px"><li>Submit this form. WhatsApp opens with your enrolment filled in; press send. Nothing is charged here.</li><li>Our team replies on WhatsApp within one working day to confirm your seat and share how to pay.</li><li>Once the fee is received, you get your portal login, invoice and batch details.</li></ol></div>
 </div>
 <aside class="card sum">
 <h3>Fee summary</h3>
@@ -268,7 +268,7 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <p id="cp-msg" class="mut" style="font-size:14px;margin:6px 0 0" aria-live="polite"></p>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:14px"><input type="checkbox" id="f-ok" required style="width:20px;min-height:20px;accent-color:var(--teal)"><span>I agree to the terms and the 7-day refund policy</span></label>
 <button class="btn" style="width:100%;margin-top:14px" type="submit" id="paybtn">Submit enrolment</button>
-<p class="sample" style="margin-top:10px">No online payment. The fee is collected by the Aii Academy team.</p>
+<p class="sample" style="margin-top:10px">No online payment. Your enrolment is sent to +91 92920 04435 on WhatsApp; the fee is collected by the Aii Academy team.</p>
 </aside>
 </form>
 </div></div>
@@ -277,12 +277,14 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <!-- ENROLMENT RECEIVED -->
 <section class="view" id="v-enrolled">
 <div class="band"><div class="wrap" style="max-width:720px">
-<span class="tag" style="background:color-mix(in srgb,var(--ok) 18%,var(--bg));color:var(--ok)">Enrolment received</span>
-<h1 style="margin-top:12px" id="r-h">Thank you. Your seat is reserved.</h1>
-<p>Our team will message you on WhatsApp within one working day to confirm your seat and collect the fee.</p>
+<span class="tag" style="background:color-mix(in srgb,var(--ok) 18%,var(--bg));color:var(--ok)">Enrolment ready</span>
+<h1 style="margin-top:12px" id="r-h">Thank you. One last step: send your enrolment on WhatsApp.</h1>
+<p>WhatsApp opens with your details filled in. Press send, and our team replies within one working day to confirm your seat and collect the fee.</p>
+<p><a class="btn" id="r-wa" href="https://wa.me/919292004435" target="_blank" rel="noopener">Send enrolment on WhatsApp</a></p>
+<p class="mut" style="font-size:14px">WhatsApp didn't open? Tap the button above, or message <a href="https://wa.me/919292004435" target="_blank" rel="noopener">+91 92920 04435</a> with your reference number.</p>
 <div class="card"><div class="row"><span>Reference</span><b id="r-id"></b></div><div class="row"><span>Course</span><b id="r-c"></b></div><div class="row"><span>Payment</span><b>Pending, collected by our team</b></div><div class="row tot"><span>Amount payable</span><span id="r-a"></span></div></div>
 <h3 style="margin-top:24px">What happens next</h3>
-<ol><li>WhatsApp message from the Aii Academy team</li><li>Pay the amount above, using the details the team shares</li><li>Payment confirmed: portal login, invoice with your GST or VAT details, and batch group</li><li>Your lab company is set up and you join your first live class</li></ol>
+<ol><li>Send your enrolment on WhatsApp, then the Aii Academy team replies</li><li>Pay the amount above, using the details the team shares</li><li>Payment confirmed: portal login, invoice with your GST or VAT details, and batch group</li><li>Your lab company is set up and you join your first live class</li></ol>
 <p class="mut" style="font-size:14px">Keep your reference number. Quote it when you pay.</p>
 <a class="btn" href="#home">Back to home</a>
 </div></div>
@@ -306,7 +308,7 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 <div class="card"><h3>Support and wellbeing</h3><ul class="fl"><li><a href="#coach">Coach radar showing who is stuck, inactive or ahead</a></li><li><a href="#wellbeing">Private wellbeing check-in with a coach alert</a></li><li><a href="#parents">Weekly family note in English and Malayalam, sent only with the learner's consent</a></li><li><a href="#mentor">Handover to a human coach from the mentor chat</a></li></ul></div>
 <div class="card"><h3>Free lead tools</h3><ul class="fl"><li><a href="#skill-score">AI Skill Score: 5 questions, a score out of 100 and the 3 skills to learn first</a></li><li><a href="#tools">Tools hub linking all 15 tools</a></li></ul></div>
 <div class="card"><h3>For businesses</h3><ul class="fl"><li><a href="#business">Post paid tasks or projects</a></li><li><a href="#business">Request a private staff batch</a></li><li><a href="#business">Hire certified learners and search passports</a></li><li>Hire by challenge <span class="plan">Planned</span></li><li>Student AI audits for local businesses <span class="plan">Planned</span></li></ul></div>
-<div class="card"><h3>Enrolment and fees</h3><ul class="fl"><li><a href="#checkout">Enrolment form with course and plan selection</a></li><li><a href="#checkout">GST 18% for India and VAT 5% for the UAE, added automatically</a></li><li><a href="#checkout">Coupons (demo code LAUNCH20)</a></li><li><a href="#checkout">Amount payable shown up front; no online payment on the portal</a></li><li><a href="#checkout">Fees collected manually by the Aii Academy team, confirmed on WhatsApp</a></li><li><a href="#checkout">Enrolment reference and next-steps page after submitting</a></li><li>Online payment gateways (Razorpay, Stripe, Tabby) <span class="plan">Planned</span></li></ul></div>
+<div class="card"><h3>Enrolment and fees</h3><ul class="fl"><li><a href="#checkout">Enrolment form with course and plan selection</a></li><li><a href="#checkout">GST 18% for India and VAT 5% for the UAE, added automatically</a></li><li><a href="#checkout">Coupons (demo code LAUNCH20)</a></li><li><a href="#checkout">Amount payable shown up front; no online payment on the portal</a></li><li><a href="#checkout">Fees collected manually by the Aii Academy team, confirmed on WhatsApp</a></li><li><a href="#checkout">Enrolment sent to the team on WhatsApp, with a reference number and next steps</a></li><li>Online payment gateways (Razorpay, Stripe, Tabby) <span class="plan">Planned</span></li></ul></div>
 <div class="card"><h3>Admin and platform</h3><ul class="fl"><li>One WhatsApp number for enquiries, reminders, tutoring, fee follow-up and mentor chat (via Leadvyne)</li><li><a href="#tools">Live curriculum updates driven by job-market demand</a></li><li>Admin console for batches, enrolments, fee collection, campaigns and analytics <span class="plan">Planned</span></li><li>Privacy rules: opt-in mood signals, learner-controlled passport, appeals against any AI score <span class="plan">Planned</span></li></ul></div>
 </div>
 </div></div>
@@ -455,7 +457,7 @@ input[type=range]{padding:0;border:0;min-height:30px;accent-color:var(--teal)}
 </style>
 
 <style>footer{border-top:1px solid var(--line);font-size:14px}footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}</style>
-<footer class="band"><div class="wrap"><div><b>Aii Academy</b><br>Orchestrating Data with Intelligence.<br>Learn AI from people who actually build it.</div><div><a href="https://aiiacademy.in/">aiiacademy.in</a><br>Kerala · Dubai</div><div><a href="#courses">Courses</a> · <a href="#features">Features</a> · <a href="#tools">Tools</a> · <a href="#business">For business</a> · <a href="#checkout">Enrol</a></div></div></footer>
+<footer class="band"><div class="wrap"><div><b>Aii Academy</b><br>Orchestrating Data with Intelligence.<br>Learn AI from people who actually build it.</div><div><a href="https://aiiacademy.in/">aiiacademy.in</a><br>WhatsApp <a href="https://wa.me/919292004435" target="_blank" rel="noopener">+91 92920 04435</a><br>Kerala · Dubai</div><div><a href="#courses">Courses</a> · <a href="#features">Features</a> · <a href="#tools">Tools</a> · <a href="#business">For business</a> · <a href="#checkout">Enrol</a></div></div></footer>
 
 <script src="js/app.js"></script>
 </body>

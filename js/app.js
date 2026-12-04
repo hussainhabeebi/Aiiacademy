@@ -31,7 +31,10 @@ $("s-item").textContent=C[$("f-course").value]+", "+p[1];$("s-base").textContent
 last={course:C[$("f-course").value]+", "+p[1],amt:fmt(region,tot)}};
 $("f-region").onchange=e=>setReg(e.target.value);$("f-course").onchange=sum;$("pay").addEventListener("change",sum);
 $("cp-go").onclick=()=>{const v=$("f-cp").value.trim().toUpperCase();if(v=="LAUNCH20"){disc=.2;$("cp-msg").textContent="20% launch discount applied."}else{disc=0;$("cp-msg").textContent=v?"That code isn't valid.":"Enter a code first."}sum()};
-$("pay").addEventListener("submit",e=>{e.preventDefault();sum();const nm=$("f-name").value.trim().split(/\s+/)[0];$("r-h").textContent=(nm?"Thank you, "+nm+". ":"Thank you. ")+"Your seat is reserved.";$("r-id").textContent="AIA-"+Date.now().toString().slice(-8);$("r-c").textContent=last.course;$("r-a").textContent=last.amt;location.hash="enrolled";scrollTo(0,0)});
+const WA="919292004435",wa=t=>"https://wa.me/"+WA+"?text="+encodeURIComponent(t);
+$("pay").addEventListener("submit",e=>{e.preventDefault();sum();const v=id=>$(id).value.trim(),nm=v("f-name").split(/\s+/)[0],ref="AIA-"+Date.now().toString().slice(-8);
+const msg=["New enrolment · Aii Academy","Reference: "+ref,"Name: "+v("f-name"),"WhatsApp: "+v("f-wa"),"Email: "+v("f-mail"),"Course: "+last.course,"Country: "+(region=="in"?"India":"UAE"),disc?"Coupon: LAUNCH20 (20% off)":"",v("f-tax")?(region=="in"?"GSTIN: ":"TRN: ")+v("f-tax"):"","Amount payable: "+last.amt+" (incl. "+P[region].taxL+")",v("f-note")?"Note: "+v("f-note"):""].filter(Boolean).join("\n");
+const link=wa(msg);$("r-wa").href=link;$("r-h").textContent=(nm?"Thank you, "+nm+". ":"Thank you. ")+"One last step: send your enrolment on WhatsApp.";$("r-id").textContent=ref;$("r-c").textContent=last.course;$("r-a").textContent=last.amt;location.hash="enrolled";scrollTo(0,0);window.open(link,"_blank","noopener")});
 // mentor chat
 const R={"what should i learn today?":"Today: 10 minutes on bank reconciliation, then find the last planted mistake in your November ledger. After that, a 2-minute teach-back on input VAT.","explain vat simply":"VAT is tax added at each step of a sale. You collect it on what you sell (output VAT), subtract what you paid on what you bought (input VAT), and pay the difference. In the UAE the rate is 5%.","my progress":"4 of 12 skills mastered. Bank reconciliation is 2 of 3 tasks done. Your virtual company internship unlocks after the VAT skill.","explain vat in malayalam":"VAT എന്നത് ഓരോ വിൽപ്പനയിലും ചേർക്കുന്ന നികുതിയാണ്. നിങ്ങൾ വിൽക്കുമ്പോൾ VAT ഈടാക്കുന്നു, വാങ്ങുമ്പോൾ VAT നൽകുന്നു. ഈ രണ്ടിന്റെയും വ്യത്യാസമാണ് സർക്കാരിന് അടയ്ക്കേണ്ടത്. UAE-യിൽ നിരക്ക് 5% ആണ്.","talk to a coach":"I've passed your chat to Coach Anwar with your lab history attached. Expect a reply on WhatsApp within 2 hours."};
 const add=(t,me)=>{const d=document.createElement("div");d.className="m"+(me?" me":"");d.textContent=t;$("log").appendChild(d);$("log").scrollTop=1e6};
@@ -48,7 +51,7 @@ for(let y=0;y<25;y++)for(let x=0;x<25;x++){if((x<8&&y<8)||(x>16&&y<8)||(x<8&&y>1
 $("qr").innerHTML=cells+f(0,0)+f(18,0)+f(0,18)}
 $("share").addEventListener("click",e=>{e.preventDefault();navigator.clipboard?.writeText("aiiacademy.in/passport/AIA-KL-2026-0418").then(()=>e.target.textContent="Link copied",()=>e.target.textContent="aiiacademy.in/passport/AIA-KL-2026-0418")});
 document.querySelectorAll("[data-take]").forEach(b=>b.addEventListener("click",()=>{b.textContent="Taken";b.disabled=true}));
-$("biz").addEventListener("submit",e=>{e.preventDefault();$("b-ok").textContent="Thanks. The partnerships team will reply on WhatsApp within one working day."});
+$("biz").addEventListener("submit",e=>{e.preventDefault();const link=wa(["Business request · Aii Academy","Company: "+$("b-name").value.trim(),"Need: "+$("b-type").value,$("b-msg").value.trim()?"Details: "+$("b-msg").value.trim():""].filter(Boolean).join("\n"));window.open(link,"_blank","noopener");$("b-ok").innerHTML=`WhatsApp opened with your request. Press send, and our team replies within one working day. Didn't open? <a href="${link}" target="_blank" rel="noopener">Send it here</a>.`});
 
 // ===== 15 TOOLS =====
 const TOOLS=[

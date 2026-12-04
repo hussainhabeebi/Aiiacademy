@@ -224,7 +224,8 @@ function enrolForm(e, studentId, lk) {
       { name: "batch_id", label: "Batch", type: "select", options: [["", "Not assigned"], ...lk.batches.map((b) => [b.id, `${b.name} · ${b.course}`])], value: e.batch_id || "" },
       { name: "region", label: "Billing country", type: "select", options: [["in", "India (INR, GST)"], ["ae", "UAE (AED, VAT)"]], value: e.region || "in" },
       { name: "amount_payable", label: "Amount payable (incl. tax)", type: "number", value: e.amount_payable ?? "", required: true },
-      { name: "status", label: "Status", type: "select", options: ["pending", "confirmed", "completed", "cancelled"], value: e.status || "pending", hint: "Students see course content only when the enrolment is confirmed." },
+      { name: "status", label: "Status", type: "select", options: ["pending", "confirmed", "completed", "cancelled"], value: e.status || "pending", hint: "Pending: the student previews the intro and lessons. Confirmed: their term(s) open fully. Cancelled: hidden." },
+      { name: "full_access", label: "Full access: open every module of the course (both terms, live class links, AI labs, checks and capstone), even before the fee is confirmed", type: "checkbox", value: !!e.full_access },
       { name: "note", label: "Note", type: "textarea", value: e.note },
     ],
     onSubmit: async (v) => {
@@ -279,7 +280,7 @@ pages.student = async (q, id) => {
     </div>
     <div class="spread"><h2>Enrolments</h2>${canEdit() ? '<button id="addEnrol" class="ghost">Add enrolment</button>' : ""}</div>
     <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>Ref</th><th>Course</th><th>Batch</th><th class="right">Payable</th><th class="right">Paid</th><th>Fee</th><th>Status</th><th></th></tr></thead><tbody>
-    ${d.enrolments.map((e, i) => `<tr><td class="nw">${esc(e.ref)}<div class="small mut">${esc(e.source)} · ${day(e.created_at)}</div></td><td>${esc(e.course)}<div class="small mut">${termLabel(e.term_number)} · ${esc(e.plan || "")}</div></td><td>${esc(e.batch || "—")}</td><td class="right nw">${cur(e.region, e.amount_payable)}</td><td class="right nw">${cur(e.region, e.paid)}</td><td>${payStatus(e)}</td><td>${pill(e.status)}</td>
+    ${d.enrolments.map((e, i) => `<tr><td class="nw">${esc(e.ref)}<div class="small mut">${esc(e.source)} · ${day(e.created_at)}</div></td><td>${esc(e.course)}<div class="small mut">${termLabel(e.term_number)} · ${esc(e.plan || "")}</div></td><td>${esc(e.batch || "—")}</td><td class="right nw">${cur(e.region, e.amount_payable)}</td><td class="right nw">${cur(e.region, e.paid)}</td><td>${payStatus(e)}</td><td>${pill(e.status)}${e.full_access ? ` ${pill("ok", "Full access")}` : ""}</td>
       <td class="nw">${canEdit() ? `<button class="sm" data-pay="${i}">Payment</button> <button class="sm ghost" data-edit="${i}">Edit</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">No enrolments.</td></tr>'}
     </tbody></table></div>
     <h2>Payments</h2>
@@ -320,7 +321,7 @@ pages.enrolments = async (q) => {
     <div class="filters"><div class="tabs" role="group" aria-label="Filter by status">${tabs.map(([v, l]) => `<button class="${status === v ? "on" : ""}" data-st="${v}">${l}</button>`).join("")}</div></div>
     <div class="tablewrap"><table><thead><tr><th>Ref</th><th>Student</th><th>Course</th><th>Batch</th><th class="right">Payable</th><th class="right">Balance</th><th>Fee</th><th>Status</th><th></th></tr></thead><tbody>
     ${d.enrolments.map((e, i) => `<tr><td class="nw">${esc(e.ref)}<div class="small mut">${day(e.created_at)} · ${esc(e.source)}</div></td><td><a href="#/student/${e.student_id}">${esc(e.name)}</a><div class="small mut">${esc(e.phone)}</div></td><td>${esc(e.course)}<div class="small mut">${termLabel(e.term_number)}${e.plan ? " · " + esc(e.plan) : ""}${e.coupon ? " · " + esc(e.coupon) : ""}</div></td><td>${esc(e.batch || "—")}</td>
-      <td class="right nw">${cur(e.region, e.amount_payable)}</td><td class="right nw">${cur(e.region, Math.max(0, e.amount_payable - e.paid))}</td><td>${payStatus(e)}</td><td>${pill(e.status)}</td>
+      <td class="right nw">${cur(e.region, e.amount_payable)}</td><td class="right nw">${cur(e.region, Math.max(0, e.amount_payable - e.paid))}</td><td>${payStatus(e)}</td><td>${pill(e.status)}${e.full_access ? ` ${pill("ok", "Full access")}` : ""}</td>
       <td class="nw">${canEdit() ? `<button class="sm" data-pay="${i}">Payment</button> <button class="sm ghost" data-edit="${i}">Edit</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="9" class="mut">No enrolments.</td></tr>'}
     </tbody></table></div>`);
   m.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => (location.hash = `#/enrolments?status=${b.dataset.st}`)));

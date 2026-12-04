@@ -7,7 +7,7 @@ import {
   randomToken, randomPassword, sha256, safeEqual, hashPassword, verifyPassword,
   encrypt, decrypt, getCookie, setCookie,
 } from "../../lib/util.js";
-import { SCHEMA, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
+import { SCHEMA, MIGRATIONS, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
 import { CURRICULA } from "../../lib/curriculum/acc.js";
 import { aiLabReply, monthUsage } from "../../lib/ailab.js";
 import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
@@ -24,6 +24,9 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  for (const m of MIGRATIONS) {
+    try { await db.prepare(m).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
+  }
   schemaReady = true;
 }
 
@@ -582,6 +585,7 @@ function enrolFields(b) {
     amount_payable: num(b.amount_payable, { min: 0, max: 1e7, name: "amount" }),
     status: oneOf(b.status, ["pending", "confirmed", "completed", "cancelled"], "status", "pending"),
     note: str(b.note, { max: 1000 }),
+    full_access: b.full_access === true || b.full_access === 1 || b.full_access === "1" ? 1 : 0,
   };
 }
 route("POST", "/api/admin/enrolments", ADMIN_ONLY, async (ctx) => {
@@ -589,16 +593,16 @@ route("POST", "/api/admin/enrolments", ADMIN_ONLY, async (ctx) => {
   if (!(await one(ctx.db, "SELECT id FROM students WHERE id=?", sid))) throw new HttpError(404, "Student not found");
   const f = enrolFields(ctx.body);
   const ref = genRef();
-  await run(ctx.db, "INSERT INTO enrolments (ref,student_id,course_id,term_number,plan,batch_id,region,amount_payable,status,source,note,created_at) VALUES (?,?,?,?,?,?,?,?,?,'admin',?,?)",
-    ref, sid, f.course_id, f.term_number, f.plan, f.batch_id, f.region, f.amount_payable, f.status, f.note, now());
+  await run(ctx.db, "INSERT INTO enrolments (ref,student_id,course_id,term_number,plan,batch_id,region,amount_payable,status,source,note,created_at,full_access) VALUES (?,?,?,?,?,?,?,?,?,'admin',?,?,?)",
+    ref, sid, f.course_id, f.term_number, f.plan, f.batch_id, f.region, f.amount_payable, f.status, f.note, now(), f.full_access);
   await audit(ctx, "enrolment.created", ref);
   return json({ ref });
 });
 route("PUT", "/api/admin/enrolments/:id", ADMIN_ONLY, async (ctx) => {
   const f = enrolFields(ctx.body);
-  await run(ctx.db, "UPDATE enrolments SET course_id=?,term_number=?,plan=?,batch_id=?,region=?,amount_payable=?,status=?,note=? WHERE id=?",
-    f.course_id, f.term_number, f.plan, f.batch_id, f.region, f.amount_payable, f.status, f.note, ctx.params.id);
-  await audit(ctx, "enrolment.updated", `enrolment ${ctx.params.id} ${f.status}`);
+  await run(ctx.db, "UPDATE enrolments SET course_id=?,term_number=?,plan=?,batch_id=?,region=?,amount_payable=?,status=?,note=?,full_access=? WHERE id=?",
+    f.course_id, f.term_number, f.plan, f.batch_id, f.region, f.amount_payable, f.status, f.note, f.full_access, ctx.params.id);
+  await audit(ctx, "enrolment.updated", `enrolment ${ctx.params.id} ${f.status}${f.full_access ? ", full access" : ""}`);
   return json({ ok: true });
 });
 route("POST", "/api/admin/payments", ADMIN_ONLY, async (ctx) => {
@@ -774,19 +778,21 @@ route("POST", "/api/student/logout", {}, async (ctx) => {
   return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, "x", 0) });
 });
 route("GET", "/api/student/me", { student: true }, async (ctx) => {
-  // Confirmed enrolments open everything. Pending ones (fee not yet confirmed) show the course intro,
+  // Confirmed enrolments open their term(s); "full access" (set by an admin) opens every module of the course,
+  // whatever the status. Pending ones (fee not yet confirmed) show the course intro,
   // the full curriculum and the lessons; live class links, AI labs, AI checks and projects stay locked.
-  const enrolments = await all(ctx.db, `SELECT e.id,e.ref,e.course_id,e.term_number,e.plan,e.region,e.amount_payable,e.status,
+  const enrolments = await all(ctx.db, `SELECT e.id,e.ref,e.course_id,e.term_number,e.plan,e.region,e.amount_payable,e.status,e.full_access,
       COALESCE(c.title,e.course_label) AS course, c.summary AS course_summary, c.lab AS course_lab, c.audience,
       b.name AS batch, b.start_date, b.schedule,
       COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
     FROM enrolments e LEFT JOIN courses c ON c.id=e.course_id LEFT JOIN batches b ON b.id=e.batch_id
     WHERE e.student_id=? AND e.status IN ('confirmed','completed','pending') ORDER BY (e.status='pending'), e.id`, ctx.student.id);
   for (const e of enrolments) {
-    e.locked = e.status === "pending";
+    e.full_access = !!e.full_access;
+    e.locked = e.status === "pending" && !e.full_access;
     if (!e.course_id) { e.terms = []; continue; }
     const terms = await all(ctx.db, "SELECT id,number,title,description,weeks,tools FROM terms WHERE course_id=? AND (?=1 OR ?=0 OR number=?) ORDER BY number",
-      e.course_id, e.locked ? 1 : 0, e.term_number, e.term_number);
+      e.course_id, e.locked || e.full_access ? 1 : 0, e.term_number, e.term_number);
     for (const t of terms) {
       t.modules = await all(ctx.db, `SELECT id,title,kind,summary,
           CASE WHEN kind IN ('lab','task','check') OR (?=1 AND kind='project') THEN '' ELSE content END AS content,
@@ -807,7 +813,8 @@ route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
   const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course
     FROM modules m JOIN terms t ON t.id=m.term_id JOIN courses c ON c.id=t.course_id WHERE m.id=? AND m.status='published'`, ctx.params.id);
   if (!m || !["lab", "task", "check"].includes(m.kind)) throw new HttpError(404, "Lab not found");
-  const enrolled = await one(ctx.db, "SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND status IN ('confirmed','completed') AND (term_number=0 OR term_number=?)",
+  const enrolled = await one(ctx.db, `SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND (
+      (status IN ('confirmed','completed') AND (term_number=0 OR term_number=?)) OR (full_access=1 AND status!='cancelled'))`,
     ctx.student.id, m.course_id, m.term_number);
   if (!enrolled) throw new HttpError(403, "This lab is not part of your enrolment");
   const reply = await aiLabReply(ctx, m, ctx.body.messages);

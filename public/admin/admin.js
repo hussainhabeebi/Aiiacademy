@@ -374,7 +374,7 @@ function moduleForm(m, termId) {
       { name: "summary", label: "Short summary", type: "textarea", value: m.summary, rows: 2 },
       { name: "content", label: "Lesson content / instructions (shown to students and used by the AI mentor)", type: "textarea", value: m.content, rows: 10 },
       { name: "play", label: "Interactive story and game (JSON, lessons only, optional)", type: "textarea", value: m.play ? JSON.stringify(JSON.parse(m.play), null, 1) : "", rows: 6,
-        hint: 'Shown as story cards with a game at the end. {"story": "…", "game": {"type": "sort", "prompt": "…", "left": "…", "right": "…", "items": [["text", "L", "why"]]}} or a game of type "entry" with rounds of {event, amount, accounts, dr, cr, why}. Leave empty for plain story cards.' },
+        hint: 'Shown as story cards with a game at the end. {"story": "…", "game": {"type": "sort", "prompt": "…", "left": "…", "right": "…", "items": [["text", "L", "why"]]}} or a game of type "pick" with rounds of {q, options: [2-4], answer: 0-based, why}, or "entry" with rounds of {event, amount, accounts, dr, cr, why}. Optional "challenge": {"type": "spot", "prompt", "header": [...], "rows": [[...]], "wrong": 0-based, "why"}. Leave empty for plain story cards.' },
     ],
     onSubmit: async (v) => {
       if (m.id) await api("PUT", `/admin/modules/${m.id}`, v);

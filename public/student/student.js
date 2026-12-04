@@ -1,9 +1,9 @@
 // Aii Academy student portal.
-// Today: streak (with a weekly freeze), XP and career level, continue, spaced-repetition practice, Rahim's inbox,
+// Today: streak (with a weekly freeze), XP and career level, continue, spaced-repetition practice, the boss's inbox,
 //   weekly reflection, the next live class, a leaderboard and week rings.
-// Course: weeks and modules (optional mastery gate). Lessons play as story cards: a scene at Al Noor Trading,
-//   a "guess first" question, the lesson points, then games (swipe to sort, balance the books with worked and
-//   faded examples, spot the mistake) with a confidence rating on every answer. Every question becomes a review
+// Course: weeks and modules (optional mastery gate). Lessons play as story cards: a scene at the course's lab company
+//   (each course has its own office and boss, e.office), a "guess first" question, the lesson points, then games
+//   (swipe to sort, pick the best move, balance the books with worked and faded examples, spot the mistake) with a confidence rating on every answer. Every question becomes a review
 //   card in Leitner boxes. Afterwards: explain it in your own words, AI-made extra questions, next lesson.
 // Profile: skill map, badges, portfolio, reflections, leaderboard opt-in. Ask Aii tutor everywhere.
 (() => {
@@ -24,6 +24,8 @@ let D = null; // GET /student/me
 let MODS = new Map(); // module id -> { m, e }
 let CARDS = new Map(); // card key -> { m, e, step } for every game question
 let aiCtx = null; // the module "Ask Aii" talks about
+const officeOf = (e) => (e && e.office) || { company: "the lab company", where: "", boss: "your manager", bossFull: "Your manager", bossRole: "Manager", avatar: "🧑🏽‍💼", you: "new team member" };
+const mainOffice = () => officeOf(D && D.enrolments.find((e) => !e.locked) || (D && D.enrolments[0]));
 
 async function api(method, path, body) {
   const opt = { method, headers: { "x-requested-with": "aii" }, credentials: "same-origin" };
@@ -102,6 +104,7 @@ function lessonSteps(m) {
   const g = p.game;
   if (g && g.type === "sort") g.items.forEach(([text, side, why]) => out.push({ type: "sort", text, side, why, left: g.left, right: g.right, prompt: g.prompt, key: text.slice(0, 300) }));
   if (g && g.type === "entry") g.rounds.forEach((r) => out.push({ type: "entry", ...r, prompt: g.prompt, key: r.event.slice(0, 300) }));
+  if (g && g.type === "pick") g.rounds.forEach((r) => out.push({ type: "pick", ...r, prompt: g.prompt, key: r.q.slice(0, 300) }));
   if (p.challenge) out.push({ ...p.challenge, bonus: true, key: p.challenge.prompt.slice(0, 300) });
   return out.map((s) => ({ ...s, module_id: m.id }));
 }
@@ -153,7 +156,7 @@ function waBtn(text, cls = "btn") {
   return wa ? `<a class="${cls}" href="https://wa.me/${wa}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : "";
 }
 function lockedNote(e) {
-  return `<div class="notice"><b>Preview access.</b> Play every lesson now. Live classes, AI labs, AI checks, Ask Aii, Rahim's inbox and the capstone unlock as soon as our team confirms your enrolment and fee.<div style="margin-top:10px">${waBtn(`Hi, I'd like to confirm my enrolment ${e.ref} for ${e.course}.`)}</div></div>`;
+  return `<div class="notice"><b>Preview access.</b> Play every lesson now. Live classes, AI labs, AI checks, Ask Aii, ${esc(officeOf(e).boss)}'s inbox and the capstone unlock as soon as our team confirms your enrolment and fee.<div style="margin-top:10px">${waBtn(`Hi, I'd like to confirm my enrolment ${e.ref} for ${e.course}.`)}</div></div>`;
 }
 
 // ---------------------------------------------------------------- spaced repetition
@@ -224,7 +227,8 @@ function renderToday(view) {
       <p class="small mut">${st.practiceToday ? "Come back tomorrow: the cards you missed return first." : "Questions come back just before you'd forget them. Up to +21 XP."}${weak ? ` · ${weak} weak` : ""}</p></div>
       <button class="${st.practiceToday ? "ghost" : "big"}" id="prac">${st.practiceToday ? "Practise again" : "Start"}</button></div>
       ${weak ? `<p style="margin:10px 0 0"><button class="ghost sm" id="weak">🎯 Review my ${weak} weak card${weak === 1 ? "" : "s"}</button></p>` : ""}</section>`;
-  const inbox = D.aiTutor ? `<section class="card inbox"><div class="crow"><div><p class="eyebrow">📥 Rahim's inbox · job simulation</p><h2>A new task from the boss</h2><p class="small mut">Real-style requests with sample data and a deadline, based on what you've studied. Rahim reviews your work.</p></div>
+  const of = officeOf(e);
+  const inbox = D.aiTutor ? `<section class="card inbox"><div class="crow"><div><p class="eyebrow">📥 Inbox · job simulation</p><h2>A new task from ${esc(of.boss)}</h2><p class="small mut">${esc(of.bossRole)}. Real-style requests with sample data and a deadline, based on what you've studied. ${esc(of.boss)} reviews your work.</p></div>
       <button class="big" id="inbox">Open</button></div></section>` : "";
   const live = all.find((m) => m.kind === "live" && !m.done);
   const liveCard = live ? `<section class="card livec"><div class="crow"><div><p class="eyebrow"><span class="dot"></span> Next live class</p><h2>${esc(live.short || live.title)}</h2><p class="small mut">${esc(weekOf(live))}${e.schedule ? ` · ${esc(e.schedule)}` : ""}</p></div>
@@ -417,7 +421,7 @@ function renderMe(view) {
 }
 
 // ---------------------------------------------------------------- story-card lessons
-// Cards: cover, the Al Noor Trading story, "guess first", one card per point, then the games.
+// Cards: cover, the lab-company story, "guess first", one card per point, then the games.
 function buildCards(m) {
   const out = [{ t: "cover" }];
   if (m.play && m.play.story) out.push({ t: "story", text: m.play.story });
@@ -446,27 +450,28 @@ function splitHead(text) {
 }
 const PALETTE = ["c0", "c1", "c2", "c3"];
 function cardHtml(c, m, i, n, guess) {
+  const of = officeOf(MODS.get(m.id)?.e);
   if (c.t === "cover") {
     const pts = buildCards(m).filter((x) => x.t === "point").length;
     return `<div class="sc cover"><p class="kick">${esc(weekOf(m) || "Lesson")} · Lesson</p><h2>${esc(m.short || m.title)}</h2>${m.summary ? `<p class="lead">${esc(m.summary)}</p>` : ""}
       <p class="meta">⏱ ${m.minutes || 5} min · ${pts} cards${m.play && m.play.game ? " · 🎮 game at the end" : ""}</p><p class="hint">Tap or swipe to start →</p></div>`;
   }
   if (c.t === "story") {
-    return `<div class="sc story"><p class="kick">🏪 Meanwhile at Al Noor Trading…</p><div class="who"><span class="av" aria-hidden="true">👨🏽‍💼</span><div><b>Rahim</b><small>Owner, Al Noor Trading · Dubai &amp; Kochi</small></div></div>
+    return `<div class="sc story"><p class="kick">🏢 Meanwhile at ${esc(of.company)}…</p><div class="who"><span class="av" aria-hidden="true">${esc(of.avatar)}</span><div><b>${esc(of.bossFull)}</b><small>${esc(of.bossRole)}${of.where ? ` · ${esc(of.where)}` : ""}</small></div></div>
       <blockquote>${esc(c.text)}</blockquote><p class="hint">Let's learn what you need →</p></div>`;
   }
   if (c.t === "guess") {
     const s = c.step;
-    const opts = s.type === "sort" ? [["L", s.left], ["R", s.right]] : shuffle(s.accounts).slice(0, 4).map((a) => [a, a]);
+    const opts = s.type === "sort" ? [["L", s.left], ["R", s.right]] : s.type === "pick" ? s.options.map((o, k) => [String(k), o]) : shuffle(s.accounts).slice(0, 4).map((a) => [a, a]);
     if (s.type === "entry" && !opts.some(([a]) => a === s.dr)) opts[0] = [s.dr, s.dr];
-    return `<div class="sc guess"><p class="kick">🤔 Guess first · no score</p><h2>${s.type === "sort" ? esc(s.text) : `${esc(s.event)} (${esc(s.amount)}): which account is debited?`}</h2>
+    return `<div class="sc guess"><p class="kick">🤔 Guess first · no score</p><h2>${s.type === "sort" ? esc(s.text) : s.type === "pick" ? esc(s.q) : `${esc(s.event)} (${esc(s.amount)}): which account is debited?`}</h2>
       <p class="lead">Take a guess before the lesson. Trying first helps the lesson stick, even if you're wrong.</p>
       <div class="gopts">${opts.map(([v, l]) => `<button class="ghost light${guess === v ? " picked" : ""}" data-guess="${esc(v)}">${esc(l)}</button>`).join("")}</div>
       ${guess !== undefined ? `<p class="hint">Saved. You'll find out in the game →</p>` : '<p class="hint">Or skip →</p>'}</div>`;
   }
   if (c.t === "go") {
     const g = m.play.game;
-    return `<div class="sc go"><p class="kick">Your turn</p><h2>🎮 ${g ? (g.type === "entry" ? "Balance the books" : "Swipe to sort") : "Spot the mistake"}</h2><p class="lead">${esc(g ? g.prompt : m.play.challenge.prompt)}</p>
+    return `<div class="sc go"><p class="kick">Your turn</p><h2>🎮 ${g ? (g.type === "entry" ? "Balance the books" : g.type === "pick" ? "Make the call" : "Swipe to sort") : "Spot the mistake"}</h2><p class="lead">${esc(g ? g.prompt : m.play.challenge.prompt)}</p>
       <button class="big light" data-startgame>Play now</button><p class="hint">For every answer, tap how sure you are: questions you were unsure about come back sooner.</p></div>`;
   }
   if (c.t === "end") {
@@ -570,16 +575,16 @@ function openPlayer(id) {
     const nextAny = all.slice(all.indexOf(m) + 1).find((n) => isOpen(n, e));
     const ratio = total ? score / total : 1;
     const first = lessonSteps(m)[0];
-    const guessRight = guess !== undefined && first ? (first.type === "sort" ? guess === first.side : guess === first.dr) : null;
+    const guessRight = guess !== undefined && first ? (first.type === "sort" ? guess === first.side : first.type === "pick" ? guess === String(first.answer) : guess === first.dr) : null;
     const blind = answers.filter((a) => !a.correct && a.conf === "sure").length;
     const explainStep = (answers.find((a) => !a.correct && !a.bonus) || answers[0] || {}).step;
     stage.innerHTML = `<div class="sc result"><div class="big-emoji" aria-hidden="true">${ratio >= 0.8 ? "🏆" : ratio >= 0.5 ? "👍" : "💪"}</div>
       <h2>${total ? `${score} / ${total} correct` : "Lesson complete"}</h2>
-      <p class="lead">${ratio >= 0.8 ? "Brilliant! Rahim is impressed." : ratio >= 0.5 ? "Good going. The ones you missed come back in your daily practice." : "Practice makes perfect. Your misses come back tomorrow, or replay now."}</p>
+      <p class="lead">${ratio >= 0.8 ? `Brilliant! ${esc(officeOf(e).boss)} is impressed.` : ratio >= 0.5 ? "Good going. The ones you missed come back in your daily practice." : "Practice makes perfect. Your misses come back tomorrow, or replay now."}</p>
       ${guessRight !== null ? `<p class="meta">${guessRight ? "🎯 Your guess before the lesson was right!" : "🤔 Before the lesson you guessed wrong. Now you know why."}</p>` : ""}
       ${blind ? `<p class="meta">⚠️ ${plural(blind, "blind spot")}: wrong while sure. They come back first in practice.</p>` : ""}
       <p class="meta">⚡ ${D.stats.xp} XP · 🔥 ${D.stats.streak}-day streak</p>
-      ${explainStep ? `<div class="explain"><p class="kick">🧠 Explain it in your own words</p><p class="q">Why is this the answer? “${esc(explainStep.text || explainStep.event || explainStep.prompt)}”</p>
+      ${explainStep ? `<div class="explain"><p class="kick">🧠 Explain it in your own words</p><p class="q">Why is this the answer? “${esc(explainStep.text || explainStep.q || explainStep.event || explainStep.prompt)}”</p>
         <textarea rows="2" aria-label="Your explanation" placeholder="One line, in English or Malayalam…"></textarea>
         <div class="rbtns row2"><button class="light" data-reveal>Compare with the answer</button>${D.aiTutor ? '<button class="ghost light" data-askcheck>✨ Ask Aii to check</button>' : ""}</div><p class="model" hidden></p></div>` : ""}
       <div class="rbtns">${nextLesson ? (nextOpen ? `<button class="big light" data-nextl="${nextLesson.id}">Next lesson ▶</button>` : `<p class="meta">🔒 Next week opens at 80%+ in every game of this week.</p>`) : ""}${nextAny && nextAny !== nextLesson && nextAny.kind !== "lesson" ? `<button class="ghost light" data-nexta="${nextAny.id}">Next: ${esc(KIND[nextAny.kind] || "")}</button>` : ""}
@@ -591,7 +596,7 @@ function openPlayer(id) {
     if (q("[data-askcheck]")) q("[data-askcheck]").onclick = () => {
       const t = q(".explain textarea").value.trim();
       if (!t) return q(".explain textarea").focus();
-      openAii(`My explanation for “${explainStep.text || explainStep.event || explainStep.prompt}”: ${t}\nIs it right? What did I miss?`);
+      openAii(`My explanation for “${explainStep.text || explainStep.q || explainStep.event || explainStep.prompt}”: ${t}\nIs it right? What did I miss?`);
     };
     if (q("[data-nextl]")) q("[data-nextl]").onclick = () => { o.close(); openPlayer(+q("[data-nextl]").dataset.nextl); };
     if (q("[data-nexta]")) q("[data-nexta]").onclick = () => { const nid = +q("[data-nexta]").dataset.nexta; o.close(); location.hash = "#course"; render({ module: nid }); };
@@ -605,11 +610,12 @@ function openPlayer(id) {
 
 // AI-made variations: fresh questions on the same idea (not saved as review cards).
 async function moreQuestions(m, stage, back) {
-  stage.innerHTML = '<div class="sc go"><div class="big-emoji">✨</div><h2>Writing new questions…</h2><p class="lead">Aii is making fresh situations at Al Noor Trading.</p></div>';
+  stage.innerHTML = '<div class="sc go"><div class="big-emoji">✨</div><h2>Writing new questions…</h2><p class="lead">Aii is making fresh situations at ${esc(officeOf(MODS.get(m.id)?.e).company)}.</p></div>';
   try {
     const r = await api("POST", `/student/variations/${m.id}`, {});
     const g = r.game;
     const steps = g.type === "sort" ? g.items.map(([text, side, why]) => ({ type: "sort", text, side, why, left: g.left, right: g.right, prompt: g.prompt }))
+      : g.type === "pick" ? g.rounds.map((x) => ({ type: "pick", ...x, prompt: g.prompt }))
       : g.rounds.map((x) => ({ type: "entry", ...x, prompt: g.prompt }));
     runSteps(stage, steps, (res) => {
       stage.innerHTML = `<div class="sc result"><div class="big-emoji">${res.score >= res.total * 0.8 ? "🏆" : "👍"}</div><h2>${res.score} / ${res.total} on the AI questions</h2>
@@ -657,6 +663,7 @@ function runSteps(stage, steps, done, { noConf = false } = {}) {
     };
     if (s.type === "sort") sortStep(s, head, count, answer);
     else if (s.type === "entry") entryStep(s, head, count, answer);
+    else if (s.type === "pick") pickStep(s, head, count, answer);
     else spotStep(s, head, count, answer);
   };
   function sortStep(s, head, count, answer) {
@@ -750,6 +757,26 @@ function runSteps(stage, steps, done, { noConf = false } = {}) {
     };
     paint();
   }
+  function pickStep(s, head, count, answer) {
+    const order = shuffle(s.options.map((o, i) => i));
+    stage.innerHTML = `<div class="game pickg">${head}<div class="ev pq"><b>${esc(s.q)}</b></div>
+      <div class="opts">${order.map((i, n) => `<button class="opt" data-o="${i}"><span class="ol">${"ABCD"[n]}</span><span>${esc(s.options[i])}</span></button>`).join("")}</div>
+      <div class="fb" role="status"></div><div class="gbtns"></div>${count}</div>`;
+    const g = stage.firstElementChild;
+    let done = false;
+    g.querySelectorAll("[data-o]").forEach((b) => (b.onclick = () => {
+      if (done) return;
+      done = true;
+      const i = +b.dataset.o, ok = i === s.answer;
+      b.classList.add("picked");
+      g.querySelectorAll("[data-o]").forEach((x) => (x.disabled = true));
+      answer(g, ok, `<b>${ok ? "✓ Good call!" : `✗ Best answer: “${esc(s.options[s.answer])}”.`}</b> ${esc(s.why)}`, () => {
+        g.querySelector(`[data-o="${s.answer}"]`).classList.add("right");
+        if (!ok) b.classList.add("wrong");
+      });
+    }));
+    g.querySelector("[data-o]").focus({ preventScroll: true });
+  }
   function spotStep(s, head, count, answer) {
     const cols = `minmax(0,1.6fr) repeat(${s.header.length - 1},minmax(0,1fr))`;
     stage.innerHTML = `<div class="game spotg">${head}
@@ -829,7 +856,7 @@ function openReflection(e, week) {
   o.querySelector("#r1").focus();
 }
 
-// ---------------------------------------------------------------- chats: AI labs, Ask Aii, Rahim's inbox
+// ---------------------------------------------------------------- chats: AI labs, Ask Aii, the boss's inbox
 const STARTER = "Please start the session.";
 function loadChat(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }
 function saveChat(key, msgs) { try { localStorage.setItem(key, JSON.stringify(msgs.slice(-40))); } catch {} }
@@ -892,14 +919,14 @@ function sheet(title, sub) {
 function aiLocked(b, what) {
   const locked = D.enrolments.find((e) => e.locked);
   b.innerHTML = `<div class="aiilock"><p class="big-emoji" aria-hidden="true">✨🔒</p>${locked
-    ? `<p><b>${what} unlocks when your enrolment is confirmed.</b></p><p class="small mut">Aii is your AI tutor: it explains any lesson simply, gives shop examples, answers in Malayalam and quizzes you. Rahim's inbox gives you a real-style task every day.</p>${waBtn(`Hi, I'd like to confirm my enrolment ${locked.ref} for ${locked.course}.`)}`
+    ? `<p><b>${what} unlocks when your enrolment is confirmed.</b></p><p class="small mut">Aii is your AI tutor: it explains any lesson simply, gives real examples, answers in Malayalam and quizzes you. The inbox gives you a real-style task every day.</p>${waBtn(`Hi, I'd like to confirm my enrolment ${locked.ref} for ${locked.course}.`)}`
     : D.enrolments.length ? `<p><b>${what} opens when your coach switches on the AI.</b></p>` : `<p><b>${what} opens once you're enrolled in a course.</b></p>`}</div>`;
   b.closest(".aii").querySelector(".x").focus();
 }
 
 const TUTOR_CHIPS = [
   ["💡 Explain simply", "Explain this simply, in 5 short lines."],
-  ["🏪 Shop example", "Give me an example from a small shop or trading company."],
+  ["🏢 Real example", "Give me a real example from a small business like our lab company."],
   ["🗣️ Malayalam", "Please explain this in simple Malayalam."],
   ["❓ Quiz me", "Quiz me on this, one question at a time."],
   ["🎓 Let me teach you", "Let me teach you this topic. Play a confused beginner: ask me simple follow-up questions, then tell me what I explained well and what I missed."],
@@ -917,9 +944,10 @@ function openAii(prefill) {
   if (prefill) c.send(prefill); else c.focus();
 }
 function openInbox() {
-  const b = sheet("📥 Rahim's inbox", "Al Noor Trading · today's task from the boss");
-  if (!D.aiTutor) return aiLocked(b, "Rahim's inbox");
-  chatBox(b, { key: `aii-inbox-${D.today}`, path: "/student/inbox", body: {}, starter: true, placeholder: "Reply to Rahim…", restartLabel: "Ask for a different task" }).focus();
+  const of = mainOffice();
+  const b = sheet(`📥 ${of.boss}'s inbox`, `${of.company} · today's task from ${of.boss}`);
+  if (!D.aiTutor) return aiLocked(b, "The inbox");
+  chatBox(b, { key: `aii-inbox-${D.today}`, path: "/student/inbox", body: {}, starter: true, placeholder: `Reply to ${of.boss}…`, restartLabel: "Ask for a different task" }).focus();
 }
 
 // ---------------------------------------------------------------- sign in

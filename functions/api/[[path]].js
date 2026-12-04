@@ -8,7 +8,7 @@ import {
   encrypt, decrypt, getCookie, setCookie,
 } from "../../lib/util.js";
 import { SCHEMA, MIGRATIONS, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
-import { CURRICULA } from "../../lib/curriculum/acc.js";
+import { CURRICULA, officeFor, publicOffice } from "../../lib/curriculum/index.js";
 import { aiLabReply, aiCall, monthUsage } from "../../lib/ailab.js";
 import { checkPlay, playCards } from "../../lib/play.js";
 import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
@@ -784,7 +784,7 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
   // whatever the status. Pending ones (fee not yet confirmed) show the course intro,
   // the full curriculum and the lessons; live class links, AI labs, AI checks and projects stay locked.
   const enrolments = await all(ctx.db, `SELECT e.id,e.ref,e.course_id,e.term_number,e.plan,e.region,e.amount_payable,e.status,e.full_access,
-      COALESCE(c.title,e.course_label) AS course, c.summary AS course_summary, c.lab AS course_lab, c.audience,
+      COALESCE(c.title,e.course_label) AS course, c.code AS course_code, c.summary AS course_summary, c.lab AS course_lab, c.audience,
       b.name AS batch, b.start_date, b.schedule,
       COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
     FROM enrolments e LEFT JOIN courses c ON c.id=e.course_id LEFT JOIN batches b ON b.id=e.batch_id
@@ -792,6 +792,7 @@ route("GET", "/api/student/me", { student: true }, async (ctx) => {
   for (const e of enrolments) {
     e.full_access = !!e.full_access;
     e.locked = e.status === "pending" && !e.full_access;
+    e.office = publicOffice(e.course_code);
     if (!e.course_id) { e.terms = []; continue; }
     const terms = await all(ctx.db, "SELECT id,number,title,description,weeks,tools FROM terms WHERE course_id=? AND (?=1 OR ?=0 OR number=?) ORDER BY number",
       e.course_id, e.locked || e.full_access ? 1 : 0, e.term_number, e.term_number);
@@ -855,7 +856,7 @@ async function studentStats(db, sid) {
 }
 // The module, its course, and whether this student has it fully open (confirmed term or full access) or only previews it.
 async function studentModule(ctx, id) {
-  const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course
+  const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course,c.code AS course_code
     FROM modules m JOIN terms t ON t.id=m.term_id JOIN courses c ON c.id=t.course_id WHERE m.id=? AND m.status='published'`, id);
   if (!m) throw new HttpError(404, "Module not found");
   const open = await one(ctx.db, `SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND (
@@ -895,12 +896,13 @@ route("POST", "/api/student/tutor", { student: true }, async (ctx) => {
     if (!r.open) throw new HttpError(403, "Ask Aii unlocks when your enrolment is confirmed.");
     m = r.m;
   } else {
-    const c = await one(ctx.db, `SELECT c.id AS course_id, c.title AS course, c.summary FROM enrolments e JOIN courses c ON c.id=e.course_id
+    const c = await one(ctx.db, `SELECT c.id AS course_id, c.title AS course, c.code AS course_code, c.summary FROM enrolments e JOIN courses c ON c.id=e.course_id
       WHERE e.student_id=? AND (e.status IN ('confirmed','completed') OR (e.full_access=1 AND e.status!='cancelled')) ORDER BY e.id LIMIT 1`, ctx.student.id);
     if (!c) throw new HttpError(403, "Ask Aii unlocks when your enrolment is confirmed.");
     m = { ...c, title: c.course, kind: "course", term: "", content: "" };
   }
   m.profile = await learnerProfile(ctx.db, ctx.student.id, m.course_id);
+  m.office = officeFor(m.course_code);
   const reply = await aiLabReply(ctx, m, ctx.body.messages, "tutor");
   await addActivity(ctx.db, ctx.student.id);
   return json(reply);
@@ -1038,21 +1040,23 @@ route("GET", "/api/student/leaderboard", { student: true }, async (ctx) => {
     myRank: rows.findIndex((r) => r.id === ctx.student.id) + 1 || null });
 });
 
-// ---------------------------------------------------------------- Rahim's inbox (AI job simulation)
-// A daily message from the AI boss about the week the learner is on, with sample data and a deadline.
+// ---------------------------------------------------------------- the boss's inbox (AI job simulation)
+// The course's lab boss (Rahim at Al Noor Trading for accounts, and so on) sends a realistic task based on recent lessons.
 route("POST", "/api/student/inbox", { student: true }, async (ctx) => {
-  const e = await one(ctx.db, `SELECT e.course_id, c.title AS course FROM enrolments e JOIN courses c ON c.id=e.course_id
+  const e = await one(ctx.db, `SELECT e.course_id, c.title AS course, c.code AS course_code FROM enrolments e JOIN courses c ON c.id=e.course_id
     WHERE e.student_id=? AND (e.status IN ('confirmed','completed') OR (e.full_access=1 AND e.status!='cancelled')) ORDER BY e.id LIMIT 1`, ctx.student.id);
-  if (!e) throw new HttpError(403, "Rahim's inbox opens when your enrolment is confirmed.");
+  if (!e) throw new HttpError(403, "The inbox opens when your enrolment is confirmed.");
+  const o = officeFor(e.course_code);
   const done = await all(ctx.db, "SELECT module_key FROM progress WHERE student_id=? AND course_id=? AND module_key LIKE 'Week %' ORDER BY done_at DESC LIMIT 6", ctx.student.id, e.course_id);
-  const topics = done.map((d) => d.module_key).join("; ") || "Week 1 · What accounting is and why it matters";
+  const topics = done.map((d) => d.module_key).join("; ") || "the course's first week";
   const m = {
-    kind: "task", course: e.course, term: "", title: "Rahim's inbox (daily job simulation)", summary: "",
+    kind: "task", course: e.course, course_id: e.course_id, term: "", title: `${o.boss}'s inbox (daily job simulation)`, summary: "", office: o,
     content: [
-      "Lab company: Al Noor Trading (general trading, Dubai, VAT registered) with an India branch, Noor Traders, Kochi (GST registered). You are Rahim, the owner, and the learner is your new accounts assistant.",
+      `Lab company: ${o.company} (${o.where}). ${o.brief}`,
+      `You are ${o.bossFull}, ${o.bossRole}, and the learner is your ${o.you}.`,
       `Base today's work on what the learner has studied recently: ${topics}.`,
-      "Start by sending ONE realistic message as Rahim, written like a real WhatsApp or email from a busy owner: a concrete request with sample data (a few bills, bank lines, an invoice, a customer query or a small report), and a deadline (e.g. 'before 4 pm'). Sometimes include a small problem to notice (a duplicate, a wrong VAT amount, a personal expense).",
-      "Then react like a real boss: ask a follow-up, push back once if the answer is vague, and accept good work. Stay in character as Rahim; keep it short.",
+      `Start by sending ONE realistic message as ${o.boss}, written like a real WhatsApp or email from a busy manager: a concrete request with sample data (a few records, a short report, a customer or client message, figures to check) and a deadline (e.g. 'before 4 pm'). Sometimes include a small problem to notice (a wrong figure, a missing detail, a risky shortcut).`,
+      `Then react like a real boss: ask a follow-up, push back once if the answer is vague, and accept good work. Stay in character as ${o.boss}; keep it short.`,
       "After 3 to 5 exchanges, step out of character and give a short review: a score out of 10, what was done well, and one thing to improve.",
     ].join("\n"),
   };
@@ -1074,18 +1078,20 @@ route("POST", "/api/student/variations/:id", { student: true }, async (ctx) => {
   if (!g) throw new HttpError(400, "This lesson has no game");
   const example = g.type === "sort"
     ? `{"type":"sort","prompt":${JSON.stringify(g.prompt)},"left":${JSON.stringify(g.left)},"right":${JSON.stringify(g.right)},"items":[["text","L","why"], ...5 items]}`
+    : g.type === "pick" ? `{"type":"pick","prompt":${JSON.stringify(g.prompt)},"rounds":[{"q":"a concrete situation or question","options":["2 to 4 options"],"answer":0,"why":"why the answer is best"}, ...4 rounds, vary the answer index]}`
     : `{"type":"entry","prompt":${JSON.stringify(g.prompt)},"rounds":[{"event":"...","amount":"AED 1,000","accounts":["4 accounts, including dr and cr"],"dr":"...","cr":"...","why":"..."}, ...3 rounds]}`;
+  const o = officeFor(m.course_code);
   const r = await aiCall(ctx, (s) => ({
     model: s.ai_model_grader || s.ai_model_mentor || "claude-haiku-5-5",
     maxTokens: 2000,
-    system: `You write practice questions for an accounting course for learners in Kerala and the UAE. Lesson: ${m.title}. ${m.summary || ""}
+    system: `You write practice questions for the course "${m.course}" for learners in Kerala and the UAE. Lesson: ${m.title}. ${m.summary || ""}
 Lesson notes:
 ${(m.content || "").slice(0, 3000)}
 
 Existing game (don't repeat its items):
 ${JSON.stringify(g).slice(0, 3000)}
 
-Write NEW questions of the same kind, testing the same ideas with different, realistic situations at Al Noor Trading (Dubai, AED, 5% VAT) or Noor Traders (Kochi, INR, GST). Be strictly correct: double-check each answer. Keep the same labels. Each "why" is one short sentence. Reply with only a JSON object in this shape, nothing else:
+Write NEW questions of the same kind, testing the same ideas with different, realistic situations at ${o.company} (${o.where}). ${o.brief} Be strictly correct: double-check each answer. Keep the same labels. Each "why" is one short sentence. Reply with only a JSON object in this shape, nothing else:
 ${example}`,
     messages: [{ role: "user", content: "Write the new questions now." }],
   }));
@@ -1099,7 +1105,7 @@ ${example}`,
 
 // AI live lab: the student chats with the AI that runs the module's lab, check or task brief.
 route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
-  const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course
+  const m = await one(ctx.db, `SELECT m.id,m.title,m.kind,m.summary,m.content,m.tools,t.number AS term_number,t.title AS term,c.id AS course_id,c.title AS course,c.code AS course_code
     FROM modules m JOIN terms t ON t.id=m.term_id JOIN courses c ON c.id=t.course_id WHERE m.id=? AND m.status='published'`, ctx.params.id);
   if (!m || !["lab", "task", "check"].includes(m.kind)) throw new HttpError(404, "Lab not found");
   const enrolled = await one(ctx.db, `SELECT id FROM enrolments WHERE student_id=? AND course_id=? AND (
@@ -1107,6 +1113,7 @@ route("POST", "/api/student/lab/:id", { student: true }, async (ctx) => {
     ctx.student.id, m.course_id, m.term_number);
   if (!enrolled) throw new HttpError(403, "This lab is not part of your enrolment");
   m.profile = await learnerProfile(ctx.db, ctx.student.id, m.course_id);
+  m.office = officeFor(m.course_code);
   const reply = await aiLabReply(ctx, m, ctx.body.messages);
   await addActivity(ctx.db, ctx.student.id);
   return json(reply);

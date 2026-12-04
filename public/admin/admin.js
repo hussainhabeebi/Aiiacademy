@@ -1,0 +1,556 @@
+// Aii Academy admin console (no framework). Talks to /api/admin/*.
+(() => {
+"use strict";
+const app = document.getElementById("app");
+const dlg = document.getElementById("dlg");
+const S = { me: null, settings: {}, counts: {} };
+
+// ------------------------------------------------------------ helpers
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cur = (region, n) => (region === "ae" ? "AED " : "₹") + Number(n || 0).toLocaleString(region === "ae" ? "en-US" : "en-IN", { maximumFractionDigits: 2 });
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const pill = (s, label) => `<span class="pill ${esc(s)}">${esc(label || s)}</span>`;
+const termLabel = (n) => (Number(n) === 0 ? "Term 1 + 2" : `Term ${n}`);
+const canEdit = () => S.me && (S.me.role === "owner" || S.me.role === "admin");
+const STAR_LIGHT = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#420490"/><path d="M50 6C54 38 62 46 94 50C62 54 54 62 50 94C46 62 38 54 6 50C38 46 46 38 50 6Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#fff"/><path d="M50 30C52 44 56 48 70 50C56 52 52 56 50 70C48 56 44 52 30 50C44 48 48 44 50 30Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#420490"/></svg>';
+const STAR = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#fff"/><path d="M50 6C54 38 62 46 94 50C62 54 54 62 50 94C46 62 38 54 6 50C38 46 46 38 50 6Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#420490"/><path d="M50 30C52 44 56 48 70 50C56 52 52 56 50 70C48 56 44 52 30 50C44 48 48 44 50 30Z" transform="translate(50 50) scale(.62) translate(-50 -50)" fill="#fff"/></svg>';
+
+async function api(method, path, body) {
+  const opt = { method, headers: { "x-requested-with": "aii" }, credentials: "same-origin" };
+  if (body !== undefined) { opt.headers["content-type"] = "application/json"; opt.body = JSON.stringify(body); }
+  let res;
+  try { res = await fetch("/api" + path, opt); } catch { throw new Error("Network error. Check your connection."); }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.includes("/login") && !path.includes("/setup")) { S.me = null; renderAuth(); throw new Error(data.error || "Please sign in"); }
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+function toast(msg, err) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.setAttribute("role", err ? "alert" : "status");
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3000);
+}
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+// Generic form dialog. fields: {name,label,type,options,value,hint,required,full,placeholder}
+function formDialog({ title, intro = "", fields, submitLabel = "Save", onSubmit, danger }) {
+  const f = fields.map((x) => {
+    const id = "f_" + x.name;
+    const req = x.required ? " required" : "";
+    const ph = x.placeholder ? ` placeholder="${esc(x.placeholder)}"` : "";
+    let input;
+    if (x.type === "select") input = `<select id="${id}" name="${x.name}"${req}>${x.options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}"${String(v) === String(x.value ?? "") ? " selected" : ""}>${esc(l)}</option>`; }).join("")}</select>`;
+    else if (x.type === "textarea") input = `<textarea id="${id}" name="${x.name}" rows="${x.rows || 4}"${req}${ph}>${esc(x.value)}</textarea>`;
+    else if (x.type === "checkbox") return `<label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="${id}" name="${x.name}" style="width:18px;min-height:18px"${x.value ? " checked" : ""}> ${esc(x.label)}</label>`;
+    else input = `<input id="${id}" name="${x.name}" type="${x.type || "text"}" value="${esc(x.value)}"${req}${ph}${x.type === "number" ? ' step="any" min="0"' : ""}${x.list ? ` list="${x.list}"` : ""} autocomplete="off">`;
+    return `<div${x.full === false ? "" : ""}><label for="${id}">${esc(x.label)}</label>${input}${x.hint ? `<div class="hint">${esc(x.hint)}</div>` : ""}</div>`;
+  }).join("");
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${intro}<div class="grid g2" style="gap:0 14px">${f}</div><p class="small" id="dlg_err" style="color:var(--bad)" role="alert"></p><div class="actions"><button type="button" class="ghost" id="dlg_cancel">Cancel</button><button type="submit"${danger ? ' class="danger"' : ""}>${esc(submitLabel)}</button></div></form>`;
+  dlg.querySelectorAll("textarea").forEach((t) => (t.closest("div").style.gridColumn = "1/-1"));
+  dlg.querySelector("#dlg_cancel").onclick = () => dlg.close();
+  dlg.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const vals = {};
+    for (const x of fields) {
+      const el = dlg.querySelector("#f_" + x.name);
+      vals[x.name] = x.type === "checkbox" ? el.checked : el.value;
+    }
+    const btn = dlg.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try { await onSubmit(vals); dlg.close(); } catch (err) { dlg.querySelector("#dlg_err").textContent = err.message; } finally { btn.disabled = false; }
+  };
+  dlg.showModal();
+  const first = dlg.querySelector("input,select,textarea");
+  if (first) first.focus();
+}
+function confirmDialog(title, text, label, fn) {
+  formDialog({ title, intro: `<p>${esc(text)}</p>`, fields: [], submitLabel: label, danger: true, onSubmit: fn });
+}
+function secretDialog(title, html) {
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${html}<div class="actions"><button>Done</button></div></form>`;
+  dlg.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); navigator.clipboard?.writeText(b.dataset.copy).then(() => (b.textContent = "Copied")); }));
+  dlg.showModal();
+}
+
+// ------------------------------------------------------------ auth screens
+async function renderAuth() {
+  let st = { needsSetup: false };
+  try { st = await api("GET", "/admin/setup-status"); } catch (e) { app.innerHTML = `<div class="auth"><div class="card"><h2>Admin is not ready</h2><p>${esc(e.message)}</p><p class="small mut">See the README section "Admin backend setup".</p></div></div>`; return; }
+  if (st.needsSetup) {
+    app.innerHTML = `<div class="auth"><form class="card" id="setup"><div class="brand" style="color:var(--ink);padding:0 0 10px">${STAR_LIGHT}Aii Academy admin</div>
+      <h1>First-time setup</h1><p class="mut small">Create the owner account. You need the setup key you saved in Cloudflare as <code>ADMIN_SETUP_KEY</code>.</p>
+      ${st.setupKeyConfigured ? "" : '<div class="notice">ADMIN_SETUP_KEY is not set in Cloudflare yet. Add it, redeploy, then reload this page.</div>'}
+      ${st.encryptionConfigured ? "" : '<div class="notice">ENCRYPTION_KEY is not set yet. You can finish setup, but AI keys can only be saved once it is set.</div>'}
+      <label for="s_key">Setup key</label><input id="s_key" type="password" required autocomplete="off">
+      <label for="s_name">Your name</label><input id="s_name" required autocomplete="name">
+      <label for="s_email">Email</label><input id="s_email" type="email" required autocomplete="email">
+      <label for="s_pw">Password (8+ characters)</label><input id="s_pw" type="password" minlength="8" required autocomplete="new-password">
+      <p class="small" id="s_err" style="color:var(--bad)" role="alert"></p>
+      <button style="width:100%;justify-content:center">Create owner account</button></form></div>`;
+    document.getElementById("setup").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api("POST", "/admin/setup", { setupKey: s_key.value, name: s_name.value, email: s_email.value, password: s_pw.value });
+        boot();
+      } catch (err) { s_err.textContent = err.message; }
+    };
+    return;
+  }
+  app.innerHTML = `<div class="auth"><form class="card" id="login"><h1>Aii Academy admin</h1><p class="mut small">Sign in to manage courses, students, fees and AI.</p>
+    <label for="l_email">Email</label><input id="l_email" type="email" required autocomplete="username">
+    <label for="l_pw">Password</label><input id="l_pw" type="password" required autocomplete="current-password">
+    <p class="small" id="l_err" style="color:var(--bad)" role="alert"></p>
+    <button style="width:100%;justify-content:center">Sign in</button>
+    <p class="small mut" style="margin-bottom:0">Forgot your password? Ask the academy owner to reset it.</p></form></div>`;
+  document.getElementById("login").onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("POST", "/admin/login", { email: l_email.value, password: l_pw.value }); boot(); } catch (err) { l_err.textContent = err.message; }
+  };
+}
+
+// ------------------------------------------------------------ shell
+const NAV = [
+  ["Overview", [["dashboard", "Dashboard"]]],
+  ["Learners", [["students", "Students", "pending"], ["enrolments", "Enrolments & fees"], ["batches", "Batches"]]],
+  ["Learning", [["courses", "Courses"]]],
+  ["Platform", [["ai", "AI & tokens", null, true], ["staff", "Staff", null, true], ["settings", "Settings"], ["audit", "Activity log", null, true]]],
+];
+function shell(active, content) {
+  const nav = NAV.map(([h, items]) => `<h4>${h}</h4>` + items.filter((i) => !i[3] || canEdit()).map(([k, l, c]) =>
+    `<a href="#/${k}" class="${active === k ? "on" : ""}"${active === k ? ' aria-current="page"' : ""}>${l}${c && S.counts[c] ? `<span class="count">${S.counts[c]}</span>` : ""}</a>`).join("")).join("");
+  app.innerHTML = `<div class="layout"><aside class="side"><a class="brand" href="#/dashboard">${STAR}<span>Aii Academy<small>Admin console</small></span></a><nav class="nav" aria-label="Admin">${nav}</nav>
+    <div class="me">${esc(S.me.name)}<br><span class="small">${esc(S.me.email)} · ${esc(S.me.role)}</span><br><button class="sm" id="logout">Sign out</button></div></aside><main id="main">${content}</main></div>`;
+  document.getElementById("logout").onclick = guard(async () => { await api("POST", "/admin/logout"); S.me = null; renderAuth(); });
+  return document.getElementById("main");
+}
+
+// ------------------------------------------------------------ pages
+const pages = {};
+
+pages.dashboard = async () => {
+  const d = await api("GET", "/admin/dashboard");
+  S.counts = d.counts;
+  const c = d.counts;
+  const money = d.money.map((m) => `<div class="card stat"><span>${m.region === "ae" ? "UAE (AED)" : "India (INR)"} fees</span><b>${cur(m.region, m.paid)}</b><span>collected of ${cur(m.region, m.payable)} · outstanding <strong>${cur(m.region, m.payable - m.paid)}</strong></span></div>`).join("");
+  const checks = [
+    [S.settings.whatsapp, "WhatsApp number set", "#/settings"],
+    [c.courses > 0, "At least one published course", "#/courses"],
+    [c.batches > 0, "A batch is planned", "#/batches"],
+    [c.ai_keys > 0, "AI key added and tested", "#/ai"],
+  ];
+  const m = shell("dashboard", `<div class="top"><h1>Dashboard</h1><a class="btn ghost" href="/" target="_blank" rel="noopener">Open website</a></div>
+    <div class="grid g4">
+      <a class="card stat" href="#/students?status=pending" style="text-decoration:none;color:inherit"><span>New registrations</span><b>${c.pending}</b><span>waiting for approval</span></a>
+      <div class="card stat"><span>Active students</span><b>${c.active}</b><span>of ${c.students} total</span></div>
+      <div class="card stat"><span>Open enrolments</span><b>${c.open_enrolments}</b><span>pending or confirmed</span></div>
+      <div class="card stat"><span>Published courses</span><b>${c.courses}</b><span>${c.batches} active batches</span></div>
+    </div>
+    <div class="grid g2">${money || '<div class="card mut">No fees recorded yet.</div>'}</div>
+    <div class="grid g2" style="align-items:start">
+      <div><h2>Latest enrolments</h2><div class="tablewrap"><table><thead><tr><th>Ref</th><th>Student</th><th>Course</th><th class="right">Amount</th><th>Status</th></tr></thead><tbody>
+      ${d.recent.map((r) => `<tr><td class="nw">${esc(r.ref)}<div class="small mut">${day(r.created_at)}</div></td><td>${esc(r.name)}<div class="small mut">${esc(r.phone)}</div></td><td>${esc(r.course)}</td><td class="right nw">${cur(r.region, r.amount_payable)}</td><td>${pill(r.status)}</td></tr>`).join("") || '<tr><td colspan="5" class="mut">No enrolments yet. Website enrolments appear here automatically.</td></tr>'}
+      </tbody></table></div></div>
+      <div class="card"><h2>Setup checklist</h2>${checks.map(([ok, t, h]) => `<p style="margin:6px 0">${ok ? pill("ok", "Done") : pill("pending", "To do")} <a href="${h}">${t}</a></p>`).join("")}</div>
+    </div>`);
+};
+
+pages.students = async (q) => {
+  const status = q.get("status") || "";
+  const search = q.get("q") || "";
+  const d = await api("GET", `/admin/students?status=${encodeURIComponent(status)}&q=${encodeURIComponent(search)}`);
+  const tabs = [["", "All"], ["pending", "Pending"], ["active", "Active"], ["suspended", "Suspended"], ["completed", "Completed"]];
+  const m = shell("students", `<div class="top"><h1>Students</h1>${canEdit() ? '<button id="add">Add student</button>' : ""}</div>
+    <div class="filters"><div class="tabs" role="group" aria-label="Filter by status">${tabs.map(([v, l]) => `<button class="${status === v ? "on" : ""}" data-st="${v}">${l}</button>`).join("")}</div>
+    <form id="sf" class="row"><input id="sq" type="search" placeholder="Search name, email or phone" value="${esc(search)}" aria-label="Search students"><button class="ghost">Search</button></form></div>
+    <div class="tablewrap"><table><thead><tr><th>Name</th><th>Contact</th><th>Country</th><th>Status</th><th>Enrolments</th><th>Registered</th><th>Last login</th></tr></thead><tbody>
+    ${d.students.map((s) => `<tr class="click" data-id="${s.id}" tabindex="0"><td><b>${esc(s.name)}</b></td><td>${esc(s.email)}<div class="small mut">${esc(s.phone)}</div></td><td>${esc(s.country)}</td><td>${pill(s.status)}</td><td>${s.enrolments}</td><td class="nw">${day(s.created_at)}</td><td class="nw">${when(s.last_login)}</td></tr>`).join("") || '<tr><td colspan="7" class="mut">No students found.</td></tr>'}
+    </tbody></table></div>`);
+  m.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => (location.hash = `#/students?status=${b.dataset.st}`)));
+  m.querySelector("#sf").onsubmit = (e) => { e.preventDefault(); location.hash = `#/students?status=${status}&q=${encodeURIComponent(sq.value)}`; };
+  m.querySelectorAll("tr[data-id]").forEach((r) => { const go = () => (location.hash = `#/student/${r.dataset.id}`); r.onclick = go; r.onkeydown = (e) => e.key === "Enter" && go(); });
+  const add = m.querySelector("#add");
+  if (add) add.onclick = () => studentForm();
+};
+function studentForm(s = {}) {
+  formDialog({
+    title: s.id ? "Edit student" : "Add student",
+    fields: [
+      { name: "name", label: "Full name", value: s.name, required: true },
+      { name: "email", label: "Email", type: "email", value: s.email, required: true },
+      { name: "phone", label: "WhatsApp number", value: s.phone, placeholder: "+91 or +971" },
+      { name: "country", label: "Country", type: "select", options: ["India", "UAE", "Other"], value: s.country || "India" },
+      { name: "tax_id", label: "GSTIN / TRN (optional)", value: s.tax_id },
+      { name: "notes", label: "Notes", type: "textarea", value: s.notes },
+    ],
+    onSubmit: async (v) => {
+      if (s.id) { await api("PUT", `/admin/students/${s.id}`, v); toast("Student updated"); route(); }
+      else { const r = await api("POST", "/admin/students", v); toast("Student added"); location.hash = `#/student/${r.id}`; }
+    },
+  });
+}
+
+async function loadLookups() {
+  const [c, b] = await Promise.all([api("GET", "/admin/courses"), api("GET", "/admin/batches")]);
+  return { courses: c.courses, batches: b.batches };
+}
+function enrolForm(e, studentId, lk) {
+  formDialog({
+    title: e.id ? `Edit enrolment ${e.ref}` : "Add enrolment",
+    fields: [
+      { name: "course_id", label: "Course", type: "select", options: [["", "— choose —"], ...lk.courses.map((c) => [c.id, c.title])], value: e.course_id, required: true },
+      { name: "term_number", label: "Term", type: "select", options: [[1, "Term 1"], [2, "Term 2"], [0, "Term 1 + 2"]], value: e.term_number ?? 1 },
+      { name: "plan", label: "Plan", type: "select", options: [["live", "Live batch"], ["self", "Self-paced"], ["Live batch", "Live batch (website)"], ["Self-paced", "Self-paced (website)"]], value: e.plan || "live" },
+      { name: "batch_id", label: "Batch", type: "select", options: [["", "Not assigned"], ...lk.batches.map((b) => [b.id, `${b.name} · ${b.course}`])], value: e.batch_id || "" },
+      { name: "region", label: "Billing country", type: "select", options: [["in", "India (INR, GST)"], ["ae", "UAE (AED, VAT)"]], value: e.region || "in" },
+      { name: "amount_payable", label: "Amount payable (incl. tax)", type: "number", value: e.amount_payable ?? "", required: true },
+      { name: "status", label: "Status", type: "select", options: ["pending", "confirmed", "completed", "cancelled"], value: e.status || "pending", hint: "Students see course content only when the enrolment is confirmed." },
+      { name: "note", label: "Note", type: "textarea", value: e.note },
+    ],
+    onSubmit: async (v) => {
+      if (e.id) await api("PUT", `/admin/enrolments/${e.id}`, v);
+      else await api("POST", "/admin/enrolments", { ...v, student_id: studentId });
+      toast("Enrolment saved"); route();
+    },
+  });
+}
+function paymentForm(e) {
+  const bal = Math.max(0, (e.amount_payable || 0) - (e.paid || 0));
+  formDialog({
+    title: `Record payment · ${e.ref}`,
+    intro: `<p class="small mut">Payable ${cur(e.region, e.amount_payable)} · paid ${cur(e.region, e.paid)} · balance <b>${cur(e.region, bal)}</b></p>`,
+    fields: [
+      { name: "amount", label: `Amount received (${e.region === "ae" ? "AED" : "INR"})`, type: "number", value: bal || "", required: true },
+      { name: "method", label: "Method", type: "select", options: [["upi", "UPI"], ["bank", "Bank transfer"], ["cash", "Cash"], ["card", "Card"], ["cheque", "Cheque"], ["other", "Other"]] },
+      { name: "paid_on", label: "Date received", type: "date", value: new Date().toISOString().slice(0, 10), required: true },
+      { name: "reference", label: "Transaction / receipt reference", placeholder: "UPI ref, cheque no." },
+      { name: "note", label: "Note", type: "textarea" },
+    ],
+    submitLabel: "Record payment",
+    onSubmit: async (v) => { await api("POST", "/admin/payments", { ...v, enrolment_id: e.id }); toast("Payment recorded"); route(); },
+  });
+}
+function payStatus(e) {
+  if (e.status === "cancelled") return pill("cancelled");
+  if (e.paid >= e.amount_payable && e.amount_payable > 0) return pill("paid", "Paid");
+  if (e.paid > 0) return pill("partial", "Part paid");
+  return pill("unpaid", "Unpaid");
+}
+
+pages.student = async (q, id) => {
+  const [d, lk] = await Promise.all([api("GET", `/admin/students/${id}`), loadLookups()]);
+  const s = d.student;
+  const wa = (s.phone || "").replace(/[^\d]/g, "");
+  const m = shell("students", `<div class="top"><div><a href="#/students" class="small">← Students</a><h1 style="margin-top:6px">${esc(s.name)} ${pill(s.status)}</h1></div>
+    <div class="row">${canEdit() ? `<button class="ghost" id="edit">Edit details</button>` : ""}${wa ? `<a class="btn ghost" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div></div>
+    <div class="grid g2" style="align-items:start">
+      <div class="card"><h2>Details</h2>
+        <p style="margin:4px 0"><span class="mut">Email</span><br>${esc(s.email)}</p><p style="margin:4px 0"><span class="mut">WhatsApp</span><br>${esc(s.phone || "—")}</p>
+        <p style="margin:4px 0"><span class="mut">Country</span><br>${esc(s.country || "—")}${s.tax_id ? ` · GSTIN/TRN ${esc(s.tax_id)}` : ""}</p>
+        <p style="margin:4px 0"><span class="mut">Registered</span><br>${when(s.created_at)}${s.approved_at ? ` · access given ${day(s.approved_at)}` : ""}</p>
+        ${s.notes ? `<p style="margin:4px 0"><span class="mut">Notes</span><br>${esc(s.notes)}</p>` : ""}</div>
+      <div class="card"><h2>Portal access</h2>
+        <p class="small mut">${s.status === "active" ? `Active. Last login ${when(s.last_login)}.` : s.status === "pending" ? "Not approved yet. Give access once the fee is confirmed (or earlier if you allow)." : `Access is ${esc(s.status)}.`}</p>
+        ${canEdit() ? `<div class="row">
+          <button id="access">${s.has_password ? "Reset password" : "Give portal access"}</button>
+          ${s.status === "active" ? '<button class="danger" data-status="suspended">Suspend</button><button class="ghost" data-status="completed">Mark completed</button>' : ""}
+          ${(s.status === "suspended" || s.status === "completed") && s.has_password ? '<button class="ghost" data-status="active">Reactivate</button>' : ""}
+        </div>` : ""}</div>
+    </div>
+    <div class="spread"><h2>Enrolments</h2>${canEdit() ? '<button id="addEnrol" class="ghost">Add enrolment</button>' : ""}</div>
+    <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>Ref</th><th>Course</th><th>Batch</th><th class="right">Payable</th><th class="right">Paid</th><th>Fee</th><th>Status</th><th></th></tr></thead><tbody>
+    ${d.enrolments.map((e, i) => `<tr><td class="nw">${esc(e.ref)}<div class="small mut">${esc(e.source)} · ${day(e.created_at)}</div></td><td>${esc(e.course)}<div class="small mut">${termLabel(e.term_number)} · ${esc(e.plan || "")}</div></td><td>${esc(e.batch || "—")}</td><td class="right nw">${cur(e.region, e.amount_payable)}</td><td class="right nw">${cur(e.region, e.paid)}</td><td>${payStatus(e)}</td><td>${pill(e.status)}</td>
+      <td class="nw">${canEdit() ? `<button class="sm" data-pay="${i}">Payment</button> <button class="sm ghost" data-edit="${i}">Edit</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">No enrolments.</td></tr>'}
+    </tbody></table></div>
+    <h2>Payments</h2>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Enrolment</th><th class="right">Amount</th><th>Method</th><th>Reference</th><th></th></tr></thead><tbody>
+    ${d.payments.map((p) => { const e = d.enrolments.find((x) => x.id === p.enrolment_id) || {}; return `<tr><td class="nw">${esc(p.paid_on)}</td><td>${esc(p.ref)}</td><td class="right nw">${cur(e.region, p.amount)}</td><td>${esc(p.method)}</td><td>${esc(p.reference || "")}${p.note ? `<div class="small mut">${esc(p.note)}</div>` : ""}</td><td>${canEdit() ? `<button class="sm danger" data-delpay="${p.id}">Delete</button>` : ""}</td></tr>`; }).join("") || '<tr><td colspan="6" class="mut">No payments recorded.</td></tr>'}
+    </tbody></table></div>`);
+  if (!canEdit()) return;
+  m.querySelector("#edit").onclick = () => studentForm(s);
+  m.querySelector("#addEnrol").onclick = () => enrolForm({}, s.id, lk);
+  m.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => enrolForm(d.enrolments[b.dataset.edit], s.id, lk)));
+  m.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => paymentForm(d.enrolments[b.dataset.pay])));
+  m.querySelectorAll("[data-delpay]").forEach((b) => (b.onclick = () => confirmDialog("Delete payment?", "This removes the payment record. The activity log keeps a note of it.", "Delete", async () => { await api("DELETE", `/admin/payments/${b.dataset.delpay}`); toast("Payment deleted"); route(); })));
+  m.querySelectorAll("[data-status]").forEach((b) => (b.onclick = guard(async () => { await api("POST", `/admin/students/${s.id}/status`, { status: b.dataset.status }); toast("Status updated"); route(); })));
+  m.querySelector("#access").onclick = () => formDialog({
+    title: s.has_password ? "Reset portal password" : "Give portal access",
+    intro: `<p class="small mut">This activates ${esc(s.name)}'s student login. Leave the password empty to generate one. You'll see it once, to send on WhatsApp.</p>`,
+    fields: [{ name: "password", label: "Password (optional, 8+ characters)", type: "text" }],
+    submitLabel: s.has_password ? "Reset password" : "Give access",
+    onSubmit: async (v) => {
+      const r = await api("POST", `/admin/students/${s.id}/access`, v.password ? v : {});
+      const msg = `Hi ${s.name.split(" ")[0]}, your Aii Academy portal is ready.\nLogin: ${location.origin}/student/\nEmail: ${r.email}\nPassword: ${r.password}\nPlease change your password after signing in.`;
+      setTimeout(() => secretDialog("Access ready", `<p>Share these details with the student. The password is not shown again.</p><p class="small mut">Login page</p><div class="secret">${esc(location.origin)}/student/</div><p class="small mut">Email</p><div class="secret">${esc(r.email)}</div><p class="small mut">Password</p><div class="secret">${esc(r.password)}</div>
+        <div class="row" style="margin-top:12px"><button class="ghost" data-copy="${esc(msg)}">Copy message</button>${wa ? `<a class="btn" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : ""}</div>`), 50);
+      route();
+    },
+  });
+};
+
+pages.enrolments = async (q) => {
+  const status = q.get("status") || "";
+  const d = await api("GET", `/admin/enrolments?status=${encodeURIComponent(status)}`);
+  const tabs = [["", "All"], ["pending", "Pending"], ["confirmed", "Confirmed"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
+  const totals = {};
+  for (const e of d.enrolments) if (e.status !== "cancelled") { const t = (totals[e.region] ||= { p: 0, r: 0 }); t.p += e.amount_payable; t.r += e.paid; }
+  const m = shell("enrolments", `<div class="top"><h1>Enrolments & fees</h1></div>
+    <p class="mut small">Fees are collected manually. Record each payment here when it's received. Website enrolments arrive as <b>pending</b>.</p>
+    <div class="grid g3">${Object.entries(totals).map(([r, t]) => `<div class="card stat"><span>${r === "ae" ? "UAE" : "India"} · this list</span><b>${cur(r, t.p - t.r)}</b><span>outstanding · ${cur(r, t.r)} collected of ${cur(r, t.p)}</span></div>`).join("")}</div>
+    <div class="filters"><div class="tabs" role="group" aria-label="Filter by status">${tabs.map(([v, l]) => `<button class="${status === v ? "on" : ""}" data-st="${v}">${l}</button>`).join("")}</div></div>
+    <div class="tablewrap"><table><thead><tr><th>Ref</th><th>Student</th><th>Course</th><th>Batch</th><th class="right">Payable</th><th class="right">Balance</th><th>Fee</th><th>Status</th><th></th></tr></thead><tbody>
+    ${d.enrolments.map((e, i) => `<tr><td class="nw">${esc(e.ref)}<div class="small mut">${day(e.created_at)} · ${esc(e.source)}</div></td><td><a href="#/student/${e.student_id}">${esc(e.name)}</a><div class="small mut">${esc(e.phone)}</div></td><td>${esc(e.course)}<div class="small mut">${termLabel(e.term_number)}${e.plan ? " · " + esc(e.plan) : ""}${e.coupon ? " · " + esc(e.coupon) : ""}</div></td><td>${esc(e.batch || "—")}</td>
+      <td class="right nw">${cur(e.region, e.amount_payable)}</td><td class="right nw">${cur(e.region, Math.max(0, e.amount_payable - e.paid))}</td><td>${payStatus(e)}</td><td>${pill(e.status)}</td>
+      <td class="nw">${canEdit() ? `<button class="sm" data-pay="${i}">Payment</button> <button class="sm ghost" data-edit="${i}">Edit</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="9" class="mut">No enrolments.</td></tr>'}
+    </tbody></table></div>`);
+  m.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => (location.hash = `#/enrolments?status=${b.dataset.st}`)));
+  if (!canEdit()) return;
+  const lk = await loadLookups();
+  m.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => enrolForm(d.enrolments[b.dataset.edit], null, lk)));
+  m.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => paymentForm(d.enrolments[b.dataset.pay])));
+};
+
+pages.courses = async () => {
+  const d = await api("GET", "/admin/courses");
+  const m = shell("courses", `<div class="top"><h1>Courses</h1>${canEdit() ? '<button id="add">Add course</button>' : ""}</div>
+    <p class="mut small">Each course has Term 1 (core job skills) and Term 2 (AI automation). Open a course to edit its terms, fees and modules.</p>
+    <div class="tablewrap"><table><thead><tr><th>Course</th><th>Code</th><th>Modules</th><th>Enrolments</th><th>Status</th><th>Updated</th></tr></thead><tbody>
+    ${d.courses.map((c) => `<tr class="click" data-id="${c.id}" tabindex="0"><td><b>${esc(c.title)}</b><div class="small mut">${esc(c.audience || "")}</div></td><td>${esc(c.code)}</td><td>${c.modules}</td><td>${c.enrolments}</td><td>${pill(c.status)}</td><td class="nw">${day(c.updated_at)}</td></tr>`).join("") || '<tr><td colspan="6" class="mut">No courses yet.</td></tr>'}
+    </tbody></table></div>`);
+  m.querySelectorAll("tr[data-id]").forEach((r) => { const go = () => (location.hash = `#/course/${r.dataset.id}`); r.onclick = go; r.onkeydown = (e) => e.key === "Enter" && go(); });
+  const add = m.querySelector("#add");
+  if (add) add.onclick = () => courseForm();
+};
+function courseForm(c = {}) {
+  formDialog({
+    title: c.id ? "Edit course" : "Add course",
+    fields: [
+      { name: "title", label: "Course title", value: c.title, required: true, placeholder: "AI Accounts Officer" },
+      { name: "code", label: "Short code", value: c.code, required: true, hint: "Lowercase letters/numbers, e.g. acc. Used by the website form." },
+      { name: "audience", label: "Audience", value: c.audience, placeholder: "For accountants" },
+      { name: "status", label: "Status", type: "select", options: ["draft", "published", "archived"], value: c.status || "draft" },
+      { name: "sort", label: "Display order", type: "number", value: c.sort ?? 0 },
+      { name: "summary", label: "Summary", type: "textarea", value: c.summary },
+      { name: "lab", label: "Virtual lab / company", type: "textarea", value: c.lab, rows: 3 },
+    ],
+    onSubmit: async (v) => {
+      if (c.id) { await api("PUT", `/admin/courses/${c.id}`, v); toast("Course saved"); route(); }
+      else { const r = await api("POST", "/admin/courses", v); toast("Course created with Term 1 and Term 2"); location.hash = `#/course/${r.id}`; }
+    },
+  });
+}
+function moduleForm(m, termId) {
+  formDialog({
+    title: m.id ? "Edit module" : "Add module",
+    fields: [
+      { name: "title", label: "Title", value: m.title, required: true },
+      { name: "kind", label: "Type", type: "select", options: [["lesson", "Lesson"], ["lab", "Lab (planted mistakes)"], ["task", "AI boss task"], ["check", "Daily check / quiz"], ["live", "Live class"], ["project", "Project / capstone"]], value: m.kind || "lesson" },
+      { name: "minutes", label: "Minutes", type: "number", value: m.minutes ?? 0 },
+      { name: "sort", label: "Order", type: "number", value: m.sort ?? 0 },
+      { name: "status", label: "Status", type: "select", options: [["draft", "Draft (hidden from students)"], ["published", "Published"]], value: m.status || "draft" },
+      { name: "video_url", label: "Video URL (https://)", value: m.video_url, placeholder: "https://…" },
+      { name: "tools", label: "Tools used", value: m.tools, placeholder: "Tally Prime, ChatGPT, n8n" },
+      { name: "summary", label: "Short summary", type: "textarea", value: m.summary, rows: 2 },
+      { name: "content", label: "Lesson content / instructions (shown to students and used by the AI mentor)", type: "textarea", value: m.content, rows: 10 },
+    ],
+    onSubmit: async (v) => {
+      if (m.id) await api("PUT", `/admin/modules/${m.id}`, v);
+      else await api("POST", "/admin/modules", { ...v, term_id: termId });
+      toast("Module saved"); route();
+    },
+  });
+}
+pages.course = async (q, id) => {
+  const d = await api("GET", `/admin/courses/${id}`);
+  const c = d.course;
+  const KIND = { lesson: "Lesson", lab: "Lab", task: "AI boss task", check: "Check", live: "Live class", project: "Project" };
+  const m = shell("courses", `<div class="top"><div><a href="#/courses" class="small">← Courses</a><h1 style="margin-top:6px">${esc(c.title)} ${pill(c.status)}</h1><p class="mut small" style="margin:0">${esc(c.code)} · ${esc(c.audience || "")}</p></div>
+    ${canEdit() ? '<div class="row"><button class="ghost" id="edit">Edit course</button><button class="danger" id="del">Delete</button></div>' : ""}</div>
+    <div class="card"><p style="margin-top:0">${esc(c.summary || "No summary yet.")}</p><p class="small mut" style="margin:0"><b>Virtual lab:</b> ${esc(c.lab || "—")}</p></div>
+    ${d.terms.map((t) => `<div class="card"><div class="spread"><div><h2 style="margin:0">${esc(t.title)}</h2><p class="small mut" style="margin:4px 0 0">${t.weeks} weeks · India ${cur("in", t.fee_in)} · UAE ${cur("ae", t.fee_ae)} (before tax)</p></div>
+      ${canEdit() ? `<div class="row"><button class="sm ghost" data-term="${t.id}">Edit term & fees</button><button class="sm" data-addmod="${t.id}">Add module</button></div>` : ""}</div>
+      ${t.description ? `<p class="small" style="margin:10px 0 0">${esc(t.description)}</p>` : ""}${t.tools ? `<p class="small mut" style="margin:6px 0 0"><b>Tools:</b> ${esc(t.tools)}</p>` : ""}
+      <div style="margin-top:12px">${t.modules.map((x) => `<div class="mod"><div><b>${x.sort + 1}. ${esc(x.title)}</b><span class="small mut">${KIND[x.kind] || esc(x.kind)}${x.minutes ? ` · ${x.minutes} min` : ""}${x.video_url ? " · video" : ""}${x.content ? " · content" : " · no content yet"}${x.tools ? " · " + esc(x.tools) : ""}</span></div>
+        <div class="row">${pill(x.status)}${canEdit() ? `<button class="sm ghost" data-mod="${x.id}">Edit</button><button class="sm ghost" data-pub="${x.id}">${x.status === "published" ? "Unpublish" : "Publish"}</button><button class="sm danger" data-delmod="${x.id}" aria-label="Delete ${esc(x.title)}">Delete</button>` : ""}</div></div>`).join("") || '<p class="mut small">No modules yet.</p>'}</div></div>`).join("")}`);
+  if (!canEdit()) return;
+  const mods = d.terms.flatMap((t) => t.modules);
+  m.querySelector("#edit").onclick = () => courseForm(c);
+  m.querySelector("#del").onclick = () => confirmDialog("Delete course?", `Delete "${c.title}" with all its terms and modules? Courses with enrolments or batches can't be deleted; archive them instead.`, "Delete course", async () => { await api("DELETE", `/admin/courses/${c.id}`); toast("Course deleted"); location.hash = "#/courses"; });
+  m.querySelectorAll("[data-addmod]").forEach((b) => (b.onclick = () => { const t = d.terms.find((x) => x.id == b.dataset.addmod); moduleForm({ sort: t.modules.length }, t.id); }));
+  m.querySelectorAll("[data-mod]").forEach((b) => (b.onclick = () => moduleForm(mods.find((x) => x.id == b.dataset.mod))));
+  m.querySelectorAll("[data-pub]").forEach((b) => (b.onclick = guard(async () => { const x = mods.find((y) => y.id == b.dataset.pub); await api("PUT", `/admin/modules/${x.id}`, { ...x, status: x.status === "published" ? "draft" : "published" }); route(); })));
+  m.querySelectorAll("[data-delmod]").forEach((b) => (b.onclick = () => confirmDialog("Delete module?", "This removes the module and its content.", "Delete", async () => { await api("DELETE", `/admin/modules/${b.dataset.delmod}`); toast("Module deleted"); route(); })));
+  m.querySelectorAll("[data-term]").forEach((b) => (b.onclick = () => {
+    const t = d.terms.find((x) => x.id == b.dataset.term);
+    formDialog({
+      title: `Edit ${t.title}`,
+      fields: [
+        { name: "title", label: "Term title", value: t.title, required: true },
+        { name: "weeks", label: "Length (weeks)", type: "number", value: t.weeks },
+        { name: "fee_in", label: "Fee India (INR, before GST)", type: "number", value: t.fee_in },
+        { name: "fee_ae", label: "Fee UAE (AED, before VAT)", type: "number", value: t.fee_ae },
+        { name: "tools", label: "AI tools and ERP systems", type: "textarea", value: t.tools, rows: 3 },
+        { name: "description", label: "Description", type: "textarea", value: t.description, rows: 3 },
+      ],
+      onSubmit: async (v) => { await api("PUT", `/admin/terms/${t.id}`, v); toast("Term saved"); route(); },
+    });
+  }));
+};
+
+pages.batches = async () => {
+  const [d, c, staff] = await Promise.all([api("GET", "/admin/batches"), api("GET", "/admin/courses"), canEdit() ? api("GET", "/admin/admins") : { admins: [] }]);
+  const m = shell("batches", `<div class="top"><h1>Batches</h1>${canEdit() ? '<button id="add">Add batch</button>' : ""}</div>
+    <div class="tablewrap"><table><thead><tr><th>Batch</th><th>Course</th><th>Mode</th><th>Dates</th><th>Seats</th><th>Coach</th><th>Status</th><th></th></tr></thead><tbody>
+    ${d.batches.map((b, i) => `<tr><td><b>${esc(b.name)}</b>${b.schedule ? `<div class="small mut">${esc(b.schedule)}</div>` : ""}</td><td>${esc(b.course)}<div class="small mut">Term ${b.term_number}</div></td><td>${b.mode === "self" ? "Self-paced" : "Live"}</td><td class="nw">${esc(b.start_date || "—")} → ${esc(b.end_date || "—")}</td><td>${b.enrolled} / ${b.capacity}</td><td>${esc(b.coach || "—")}</td><td>${pill(b.status)}</td>
+      <td class="nw">${canEdit() ? `<button class="sm ghost" data-edit="${i}">Edit</button> <button class="sm danger" data-del="${b.id}">Delete</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">No batches yet.</td></tr>'}
+    </tbody></table></div>`);
+  if (!canEdit()) return;
+  const form = (b = {}) => formDialog({
+    title: b.id ? "Edit batch" : "Add batch",
+    fields: [
+      { name: "name", label: "Batch name", value: b.name, required: true, placeholder: "ACC-T1 Jan 2027 Kochi evening" },
+      { name: "course_id", label: "Course", type: "select", options: c.courses.map((x) => [x.id, x.title]), value: b.course_id },
+      { name: "term_number", label: "Term", type: "select", options: [[1, "Term 1"], [2, "Term 2"]], value: b.term_number || 1 },
+      { name: "mode", label: "Mode", type: "select", options: [["live", "Live batch"], ["self", "Self-paced"]], value: b.mode || "live" },
+      { name: "start_date", label: "Start date", type: "date", value: b.start_date || "" },
+      { name: "end_date", label: "End date", type: "date", value: b.end_date || "" },
+      { name: "capacity", label: "Seats", type: "number", value: b.capacity || 30 },
+      { name: "coach_id", label: "Coach", type: "select", options: [["", "Not assigned"], ...staff.admins.filter((a) => a.active).map((a) => [a.id, `${a.name} (${a.role})`])], value: b.coach_id || "" },
+      { name: "status", label: "Status", type: "select", options: ["planned", "running", "completed", "cancelled"], value: b.status || "planned" },
+      { name: "schedule", label: "Class schedule", value: b.schedule, placeholder: "Mon/Wed/Fri 8–9 pm IST" },
+    ],
+    onSubmit: async (v) => { if (b.id) await api("PUT", `/admin/batches/${b.id}`, v); else await api("POST", "/admin/batches", v); toast("Batch saved"); route(); },
+  });
+  m.querySelector("#add").onclick = () => form();
+  m.querySelectorAll("[data-edit]").forEach((x) => (x.onclick = () => form(d.batches[x.dataset.edit])));
+  m.querySelectorAll("[data-del]").forEach((x) => (x.onclick = () => confirmDialog("Delete batch?", "Batches with students can't be deleted; set them to cancelled instead.", "Delete", async () => { await api("DELETE", `/admin/batches/${x.dataset.del}`); toast("Batch deleted"); route(); })));
+};
+
+pages.ai = async () => {
+  const d = await api("GET", "/admin/ai");
+  const P = { anthropic: "Anthropic (Claude)", openai: "OpenAI", google: "Google (Gemini)" };
+  const s = d.settings;
+  const m = shell("ai", `<div class="top"><h1>AI & tokens</h1></div>
+    ${d.encryptionConfigured ? '<div class="notice ok">Keys are encrypted before they are stored, and are never shown again after saving.</div>' : '<div class="notice">ENCRYPTION_KEY is not set in Cloudflare, so API keys can\'t be saved yet. See the README.</div>'}
+    <div class="spread"><h2>API keys</h2>${d.encryptionConfigured ? '<button id="add">Add API key</button>' : ""}</div>
+    <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>Provider</th><th>Label</th><th>Key</th><th>In use</th><th>Last test</th><th>Added</th><th></th></tr></thead><tbody>
+    ${d.keys.map((k) => `<tr><td>${esc(P[k.provider] || k.provider)}</td><td>${esc(k.label || "—")}</td><td class="nw">••••${esc(k.last4)}</td><td>${k.active ? pill("ok", "Active") : pill("draft", "Inactive")}</td><td>${k.last_status ? pill(k.last_status === "OK" ? "ok" : "bad", k.last_status) : '<span class="mut small">Not tested</span>'}<div class="small mut">${when(k.last_tested)}</div></td><td class="nw">${day(k.created_at)}<div class="small mut">${esc(k.created_by || "")}</div></td>
+      <td class="nw"><button class="sm" data-test="${k.id}">Test</button> ${k.active ? "" : `<button class="sm ghost" data-act="${k.id}">Use this</button> `}<button class="sm danger" data-del="${k.id}">Delete</button></td></tr>`).join("") || '<tr><td colspan="7" class="mut">No API keys yet.</td></tr>'}
+    </tbody></table></div>
+    <form class="card" id="models"><h2>Models and limits</h2>
+      <p class="small mut">Which model each AI role uses. The AI mentor, grader and role-play coach will call the active key of the matching provider.</p>
+      <datalist id="models-list"><option value="claude-opus-5-5"><option value="claude-sonnet-5-5"><option value="claude-haiku-5-5"></datalist>
+      <div class="grid g3">
+        <div><label for="m1">AI mentor and tutor</label><input id="m1" name="ai_model_mentor" list="models-list" value="${esc(s.ai_model_mentor)}"></div>
+        <div><label for="m2">AI grader (lab scoring)</label><input id="m2" name="ai_model_grader" list="models-list" value="${esc(s.ai_model_grader)}"></div>
+        <div><label for="m3">AI role-play, boss and customers</label><input id="m3" name="ai_model_roleplay" list="models-list" value="${esc(s.ai_model_roleplay)}"></div>
+        <div><label for="m4">Monthly budget (USD)</label><input id="m4" name="ai_monthly_budget_usd" type="number" min="0" value="${esc(s.ai_monthly_budget_usd)}"><div class="hint">Also set a spend limit in the provider's own console.</div></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:500;margin-top:14px"><input type="checkbox" name="ai_mentor_enabled" style="width:18px;min-height:18px"${s.ai_mentor_enabled === "1" ? " checked" : ""}> Turn on the AI mentor for students</label>
+      <button style="margin-top:12px">Save AI settings</button></form>`);
+  const add = m.querySelector("#add");
+  if (add) add.onclick = () => formDialog({
+    title: "Add API key",
+    intro: '<p class="small mut">Paste a key from the provider\'s console. Adding a key makes it the active one for that provider.</p>',
+    fields: [
+      { name: "provider", label: "Provider", type: "select", options: Object.entries(P) },
+      { name: "label", label: "Label", placeholder: "Production key" },
+      { name: "key", label: "API key", type: "password", required: true },
+    ],
+    submitLabel: "Save key",
+    onSubmit: async (v) => { await api("POST", "/admin/ai/keys", v); toast("Key saved and encrypted. Press Test to check it."); route(); },
+  });
+  m.querySelectorAll("[data-test]").forEach((b) => (b.onclick = guard(async () => { b.disabled = true; b.textContent = "Testing…"; const r = await api("POST", `/admin/ai/keys/${b.dataset.test}/test`); toast(r.status === "OK" ? `Key works. ${r.models.length} models available.` : r.status, r.status !== "OK"); route(); })));
+  m.querySelectorAll("[data-act]").forEach((b) => (b.onclick = guard(async () => { await api("POST", `/admin/ai/keys/${b.dataset.act}/activate`); toast("Key is now in use"); route(); })));
+  m.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => confirmDialog("Delete API key?", "The key is removed from Aii Academy. Also revoke it in the provider's console if it's no longer needed.", "Delete key", async () => { await api("DELETE", `/admin/ai/keys/${b.dataset.del}`); toast("Key deleted"); route(); })));
+  m.querySelector("#models").onsubmit = guard(async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    await api("PUT", "/admin/ai/settings", { ai_model_mentor: f.ai_model_mentor.value, ai_model_grader: f.ai_model_grader.value, ai_model_roleplay: f.ai_model_roleplay.value, ai_monthly_budget_usd: f.ai_monthly_budget_usd.value, ai_mentor_enabled: f.ai_mentor_enabled.checked });
+    toast("AI settings saved");
+  });
+};
+
+pages.staff = async () => {
+  const d = await api("GET", "/admin/admins");
+  const owner = S.me.role === "owner";
+  const m = shell("staff", `<div class="top"><h1>Staff</h1>${owner ? '<button id="add">Add staff</button>' : ""}</div>
+    <p class="small mut"><b>Owner</b>: everything, including staff. <b>Admin</b>: courses, students, fees, AI. <b>Coach</b>: can view students, batches and courses.</p>
+    <div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead><tbody>
+    ${d.admins.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td><td>${esc(a.role)}</td><td>${a.active ? pill("active") : pill("suspended", "disabled")}</td><td class="nw">${when(a.last_login)}</td>
+      <td class="nw">${owner ? `<button class="sm ghost" data-edit="${i}">Edit</button> <button class="sm ghost" data-reset="${a.id}">Reset password</button>` : ""}</td></tr>`).join("")}
+    </tbody></table></div>`);
+  if (!owner) return;
+  m.querySelector("#add").onclick = () => formDialog({
+    title: "Add staff member",
+    fields: [
+      { name: "name", label: "Name", required: true },
+      { name: "email", label: "Email", type: "email", required: true },
+      { name: "role", label: "Role", type: "select", options: ["coach", "admin", "owner"] },
+    ],
+    onSubmit: async (v) => { const r = await api("POST", "/admin/admins", v); setTimeout(() => secretDialog("Staff account created", `<p>Share this password with ${esc(v.name)}. It is not shown again.</p><div class="secret">${esc(r.password)}</div><p class="small mut">Admin login: ${esc(location.origin)}/admin/</p>`), 50); route(); },
+  });
+  m.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => { const a = d.admins[b.dataset.edit]; formDialog({
+    title: `Edit ${a.name}`,
+    fields: [{ name: "role", label: "Role", type: "select", options: ["coach", "admin", "owner"], value: a.role }, { name: "active", label: "Account active", type: "checkbox", value: !!a.active }],
+    onSubmit: async (v) => { await api("PUT", `/admin/admins/${a.id}`, v); toast("Saved"); route(); },
+  }); }));
+  m.querySelectorAll("[data-reset]").forEach((b) => (b.onclick = () => confirmDialog("Reset password?", "A new password is generated and the person is signed out.", "Reset", async () => { const r = await api("POST", `/admin/admins/${b.dataset.reset}/reset-password`); setTimeout(() => secretDialog("New password", `<div class="secret">${esc(r.password)}</div>`), 50); })));
+};
+
+pages.settings = async () => {
+  const d = await api("GET", "/admin/settings");
+  S.settings = d.settings;
+  const s = d.settings;
+  const f = [["academy_name", "Academy name"], ["tagline", "Tagline"], ["domain", "Website domain"], ["whatsapp", "WhatsApp number"], ["support_email", "Support email"], ["gst_rate", "GST rate % (India)"], ["vat_rate", "VAT rate % (UAE)"]];
+  const m = shell("settings", `<div class="top"><h1>Settings</h1></div>
+    <form class="card" id="sf"><h2>Academy</h2><div class="grid g2" style="gap:0 14px">${f.map(([k, l]) => `<div><label for="st_${k}">${l}</label><input id="st_${k}" name="${k}" value="${esc(s[k])}"${canEdit() ? "" : " disabled"}></div>`).join("")}</div>
+    <p class="hint">The public website still has its own copy of the WhatsApp number and prices. Change both until the site reads them from here.</p>
+    ${canEdit() ? '<button style="margin-top:12px">Save settings</button>' : ""}</form>
+    <form class="card" id="pw"><h2>My password</h2><div class="grid g3"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><button style="margin-top:12px">Change password</button></form>`);
+  m.querySelector("#sf").onsubmit = guard(async (e) => { e.preventDefault(); const v = {}; f.forEach(([k]) => (v[k] = e.target[k].value)); const r = await api("PUT", "/admin/settings", v); S.settings = r.settings; toast("Settings saved"); });
+  m.querySelector("#pw").onsubmit = guard(async (e) => { e.preventDefault(); await api("POST", "/admin/password", { current: p1.value, password: p2.value }); e.target.reset(); toast("Password changed"); });
+};
+
+pages.audit = async () => {
+  const d = await api("GET", "/admin/audit");
+  shell("audit", `<div class="top"><h1>Activity log</h1></div><div class="tablewrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody>
+    ${d.entries.map((a) => `<tr><td class="nw">${when(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td>${esc(a.detail)}</td></tr>`).join("") || '<tr><td colspan="4" class="mut">Nothing yet.</td></tr>'}
+    </tbody></table></div>`);
+};
+
+// ------------------------------------------------------------ routing
+async function route() {
+  if (!S.me) return;
+  const h = location.hash.replace(/^#\/?/, "") || "dashboard";
+  const [path, qs] = h.split("?");
+  const [name, id] = path.split("/");
+  const q = new URLSearchParams(qs || "");
+  const page = pages[name] || pages.dashboard;
+  try { await page(q, id); } catch (e) { if (S.me) { shell(name, `<div class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p></div>`); } }
+  if (name !== "dashboard") api("GET", "/admin/dashboard").then((d) => {
+    S.counts = d.counts;
+    const a = document.querySelector('.nav a[href="#/students"]');
+    if (!a) return;
+    a.querySelector(".count")?.remove();
+    if (d.counts.pending) a.insertAdjacentHTML("beforeend", `<span class="count">${d.counts.pending}</span>`);
+  }).catch(() => {});
+  document.getElementById("main")?.focus?.();
+}
+addEventListener("hashchange", route);
+
+async function boot() {
+  try {
+    const r = await api("GET", "/admin/me");
+    S.me = r.admin;
+    const [st, dash] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/dashboard")]);
+    S.settings = st.settings;
+    S.counts = dash.counts;
+    route();
+  } catch { if (!S.me) renderAuth(); }
+}
+boot();
+})();

@@ -4,15 +4,24 @@
 
 ![Aii Academy](assets/aii-academy-logo.png)
 
-A clickable front-end prototype of the Aii Academy portal. Open `index.html` in any browser; no build step or server is needed.
+The Aii Academy website, admin console (LMS backend) and student portal. Hosted on Cloudflare Pages with Pages Functions and a D1 database. There is no build step.
+
+- Website: `/`
+- Admin console: `/admin/`
+- Student portal: `/student/`
+- API: `/api/...` (Pages Functions)
 
 ## Files
 
-- `index.html`: all pages and styles
-- `js/app.js`: routing, enrolment form, mentor chat and the 15 tools
-- `assets/`: logo (PNG badge, SVG lockup) and favicon
-- `CNAME`: custom domain `aiiacademy.in` for GitHub Pages
-- `README.md`: this file
+- `public/`: everything served to browsers
+  - `index.html`, `js/app.js`: the public website (pages, enrolment form, the 15 tool demos)
+  - `admin/`: admin console (`index.html`, `admin.js`, `admin.css`)
+  - `student/`: student portal
+  - `assets/`: logo and favicon
+  - `_headers`: security headers; keeps admin and student pages out of search engines
+- `functions/api/[[path]].js`: the API (admin, student and public routes)
+- `lib/`: shared server code (`util.js`: passwords, encryption, validation; `schema.js`: database tables and starter courses)
+- `migrations/0001_init.sql`: the database schema, for reference (the API creates the tables itself)
 
 ## Brand
 
@@ -33,21 +42,63 @@ A clickable front-end prototype of the Aii Academy portal. Open `index.html` in 
 
 - All names, messages, tasks, scores and prices are sample content.
 - The mentor, role-play coach and investor panel use scripted replies. In production they call an LLM API with course content (RAG).
-- Enrolments and business requests are delivered only as WhatsApp messages the user sends; nothing is stored on a server yet.
+- Enrolments are saved to the admin console (once the backend is set up) and also sent as a WhatsApp message. Business requests are sent only on WhatsApp.
 
 ## Enrolment and fees
 
 There is no online payment. The enrolment page shows the course fee, any coupon, and GST (India, 18%) or VAT (UAE, 5%), then the amount payable. The learner submits their details and gets a reference number. The Aii Academy team then contacts them on WhatsApp, collects the fee manually and confirms the seat.
 
-Submitting the form opens WhatsApp with the enrolment filled in (reference, name, contact, course and plan, country, coupon, GSTIN or TRN, amount payable, note), addressed to the academy's number **+91 92920 04435**. The learner presses send. The "For business" request form works the same way. To change the number, edit `WA` in `js/app.js` and the `wa.me` links in `index.html`.
+Submitting the form opens WhatsApp with the enrolment filled in (reference, name, contact, course and plan, country, coupon, GSTIN or TRN, amount payable, note), addressed to the academy's number **+91 92920 04435**. The learner presses send. The "For business" request form works the same way. To change the number, edit `WA` in `public/js/app.js` and the `wa.me` links in `public/index.html`.
 
 Later, the form can also save each enrolment to Leadvyne or a sheet, so nothing depends on the learner pressing send.
 
 Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added later through each gateway's hosted checkout, with secret keys kept on a server.
 
+## Admin backend setup (Cloudflare, one time)
+
+1. **Build settings.** In your Cloudflare Pages project, go to **Settings → Build** and set **Build output directory** to `public`. Leave the build command empty. The `functions/` folder is deployed automatically.
+2. **Database.** Go to **Storage & Databases → D1 → Create database**, and name it `aiiacademy`. Then in the Pages project open **Settings → Bindings → Add → D1 database**. Set the variable name to `DB` and pick `aiiacademy`. Add it for **Production** (and Preview if you want previews to work). The tables are created automatically on first use.
+3. **Secrets.** In **Settings → Variables and Secrets**, add two **encrypted** variables (type Secret) for Production:
+   - `ADMIN_SETUP_KEY`: any long password you choose. It is needed once, to create the owner account.
+   - `ENCRYPTION_KEY`: a long random string (at least 32 characters). It encrypts the AI API keys stored in the database. **Never change or lose it**, or saved AI keys can no longer be read and must be added again.
+4. **Redeploy** (Deployments → Retry deployment, or push a commit), so the binding and secrets take effect.
+5. Open `https://aiiacademy.in/admin/`, enter the setup key, and create the owner account. The five courses are added with Term 1 and Term 2 and their modules (as drafts).
+
+### What the admin console does
+
+| Area | What you can do |
+| --- | --- |
+| Dashboard | New registrations, active students, open enrolments, fees collected and outstanding, setup checklist |
+| Students | Website registrations arrive as **pending**. Search and filter, edit details, **give portal access** (generates a password and a ready WhatsApp message), reset password, suspend, mark completed |
+| Enrolments & fees | Course, term, plan, batch, amount payable; **record manual payments** (UPI, bank, cash, card, cheque) with reference; paid, part paid, unpaid |
+| Batches | Course, term, live or self-paced, dates, seats, coach, schedule |
+| Courses | Courses with **Term 1 and Term 2**, term length, fees (INR, AED), tools and ERP systems; **modules** (lesson, lab, AI boss task, check, live class, project) with content, video link, tools; draft or published |
+| AI & tokens | Add API keys for Anthropic (Claude), OpenAI or Google (Gemini), **encrypted at rest**, shown only as the last 4 characters; test a key; choose the model for the mentor, grader and role-play; monthly budget; switch the AI mentor on or off |
+| Staff | Owner, admin and coach roles; add staff, reset passwords, disable accounts |
+| Settings | Academy name, WhatsApp number, GST and VAT rates; change your password |
+| Activity log | Who did what, and when |
+
+Students sign in at `/student/` and see their confirmed courses, batch, published modules and fee balance.
+
+### Security notes
+
+- Passwords are hashed (PBKDF2-SHA256). Sessions are HttpOnly, Secure, SameSite=Strict cookies. Logins are throttled after 8 failed attempts in 15 minutes.
+- AI keys are encrypted with AES-GCM using `ENCRYPTION_KEY`; the key is decrypted only on the server, to call the provider.
+- Admin roles are checked on every API call. Coaches can view but not change data, and cannot see AI keys.
+- Also set a spending limit in each AI provider's console.
+
+### Run locally
+
+```bash
+printf 'ADMIN_SETUP_KEY=dev-setup-key\nENCRYPTION_KEY=dev-encryption-key-change-me-0123456789\n' > .dev.vars
+npx wrangler pages dev public --d1 DB=aiiacademy-local
+```
+
+Then open http://localhost:8788/admin/. `.dev.vars` and `.wrangler/` are git-ignored.
+
 ## Suggested next steps
 
-1. Move pages into a Next.js app with a real login.
-2. Connect Leadvyne for the learner record and WhatsApp flows.
-3. Connect the LLM API for the mentor, tutor, role-play coach and SimOffice boss.
-4. Add the database: learners, skills, passport, wallet, enrolments and fee records.
+1. Connect the AI mentor, grader and role-play coach to the stored AI key and the published module content.
+2. Have the public Courses page and enrolment form read courses and fees from the database.
+3. Connect Leadvyne for WhatsApp messages (access details, reminders, fee follow-up).
+4. Add skill tracking, lab submissions and the skill passport to the database.

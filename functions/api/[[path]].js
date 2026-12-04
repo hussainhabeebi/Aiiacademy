@@ -1,0 +1,706 @@
+// Aii Academy API: admin LMS backend, student access and public enrolment.
+// Runs as a Cloudflare Pages Function. Needs a D1 binding named DB and two secrets:
+// ADMIN_SETUP_KEY (to create the first owner account) and ENCRYPTION_KEY (encrypts AI keys).
+
+import {
+  HttpError, json, now, str, num, oneOf, email, date, password,
+  randomToken, randomPassword, sha256, safeEqual, hashPassword, verifyPassword,
+  encrypt, decrypt, getCookie, setCookie,
+} from "../../lib/util.js";
+import { SCHEMA, DEFAULT_SETTINGS, seedCourses } from "../../lib/schema.js";
+
+const ADMIN_COOKIE = "aii_admin";
+const STUDENT_COOKIE = "aii_student";
+const ADMIN_TTL = 12 * 3600;
+const STUDENT_TTL = 7 * 24 * 3600;
+const ROLES = ["owner", "admin", "coach"];
+const PROVIDERS = ["anthropic", "openai", "google"];
+
+// ---------------------------------------------------------------- schema
+let schemaReady = false;
+async function ensureSchema(db) {
+  if (schemaReady) return;
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  schemaReady = true;
+}
+
+// ---------------------------------------------------------------- router
+const routes = [];
+const route = (method, pattern, opts, handler) => {
+  const keys = [];
+  const re = new RegExp("^" + pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), "(\\d+)")) + "$");
+  routes.push({ method, re, keys, opts, handler });
+};
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  try {
+    if (!env.DB) throw new HttpError(503, "Database is not connected. Add a D1 binding named DB in Cloudflare Pages settings.");
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "");
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      // CSRF guard: browsers cannot send this header cross-site without CORS approval.
+      if (request.headers.get("x-requested-with") !== "aii") throw new HttpError(403, "Missing request header");
+    }
+    await ensureSchema(env.DB);
+    for (const r of routes) {
+      if (r.method !== request.method) continue;
+      const m = path.match(r.re);
+      if (!m) continue;
+      const params = Object.fromEntries(r.keys.map((k, i) => [k, Number(m[i + 1])]));
+      const ctx = { req: request, env, db: env.DB, url, params, ip: request.headers.get("cf-connecting-ip") || "local" };
+      if (r.opts.admin) {
+        ctx.admin = await currentAdmin(ctx);
+        if (!ctx.admin) throw new HttpError(401, "Please sign in");
+        if (r.opts.roles && !r.opts.roles.includes(ctx.admin.role)) throw new HttpError(403, "Your role cannot do this");
+      }
+      if (r.opts.student) {
+        ctx.student = await currentStudent(ctx);
+        if (!ctx.student) throw new HttpError(401, "Please sign in");
+      }
+      if (request.method !== "GET") {
+        const ct = request.headers.get("content-type") || "";
+        ctx.body = ct.includes("application/json") ? await request.json().catch(() => ({})) : {};
+        if (!ctx.body || typeof ctx.body !== "object") ctx.body = {};
+      }
+      return await r.handler(ctx);
+    }
+    throw new HttpError(404, "Not found");
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    console.error(e);
+    const msg = String(e && e.message || e);
+    if (/UNIQUE constraint/i.test(msg)) return json({ error: "That already exists (duplicate email, code or reference)" }, 409);
+    return json({ error: "Server error" }, 500);
+  }
+}
+
+// ---------------------------------------------------------------- helpers
+const one = (db, sql, ...a) => db.prepare(sql).bind(...a).first();
+const all = async (db, sql, ...a) => (await db.prepare(sql).bind(...a).all()).results;
+const run = (db, sql, ...a) => db.prepare(sql).bind(...a).run();
+
+async function audit(ctx, action, detail = "") {
+  const actor = ctx.admin ? `${ctx.admin.name} <${ctx.admin.email}>` : ctx.student ? `student:${ctx.student.email}` : "public";
+  await run(ctx.db, "INSERT INTO audit (actor,action,detail,at) VALUES (?,?,?,?)", actor, action, String(detail).slice(0, 1000), now());
+}
+
+async function getSettings(db) {
+  const rows = await all(db, "SELECT key,value FROM settings");
+  const s = { ...DEFAULT_SETTINGS };
+  for (const r of rows) s[r.key] = r.value;
+  return s;
+}
+
+async function newSession(db, kind, userId, ttl) {
+  const token = randomToken();
+  const exp = new Date(Date.now() + ttl * 1000).toISOString();
+  await run(db, "DELETE FROM sessions WHERE expires_at < ?", now());
+  await run(db, "INSERT INTO sessions (token_hash,kind,user_id,expires_at) VALUES (?,?,?,?)", await sha256(token), kind, userId, exp);
+  return token;
+}
+async function sessionUser(ctx, cookie, kind) {
+  const token = getCookie(ctx.req, cookie);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const s = await one(ctx.db, "SELECT user_id FROM sessions WHERE token_hash=? AND kind=? AND expires_at>?", await sha256(token), kind, now());
+  return s ? s.user_id : null;
+}
+async function currentAdmin(ctx) {
+  const id = await sessionUser(ctx, ADMIN_COOKIE, "admin");
+  if (!id) return null;
+  return one(ctx.db, "SELECT id,name,email,role FROM admins WHERE id=? AND active=1", id);
+}
+async function currentStudent(ctx) {
+  const id = await sessionUser(ctx, STUDENT_COOKIE, "student");
+  if (!id) return null;
+  return one(ctx.db, "SELECT id,name,email,phone,country,status FROM students WHERE id=? AND status='active'", id);
+}
+async function endSession(ctx, cookie) {
+  const token = getCookie(ctx.req, cookie);
+  if (token) await run(ctx.db, "DELETE FROM sessions WHERE token_hash=?", await sha256(token));
+}
+
+// Simple login throttle: 8 failed attempts per email+IP in 15 minutes.
+async function throttle(ctx, key) {
+  const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  await run(ctx.db, "DELETE FROM login_attempts WHERE at < ?", since);
+  const r = await one(ctx.db, "SELECT COUNT(*) AS n FROM login_attempts WHERE k=? AND at>=?", key, since);
+  if (r.n >= 8) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+}
+const failAttempt = (ctx, key) => run(ctx.db, "INSERT INTO login_attempts (k,at) VALUES (?,?)", key, now());
+
+function genRef() {
+  return "AIA-" + Date.now().toString().slice(-8) + randomToken(1).toUpperCase();
+}
+
+const ADMIN_ONLY = { admin: true, roles: ["owner", "admin"] };
+const ANY_STAFF = { admin: true };
+const OWNER = { admin: true, roles: ["owner"] };
+
+// ================================================================ public
+route("GET", "/api/health", {}, async (ctx) => {
+  return json({
+    ok: true,
+    database: true,
+    setupKey: !!ctx.env.ADMIN_SETUP_KEY,
+    encryptionKey: !!(ctx.env.ENCRYPTION_KEY && ctx.env.ENCRYPTION_KEY.length >= 16),
+  });
+});
+
+route("POST", "/api/public/enrol", {}, async (ctx) => {
+  const b = ctx.body;
+  const name = str(b.name, { required: true, max: 120, name: "name" });
+  const mail = email(b.email);
+  const phone = str(b.phone, { required: true, max: 40, name: "WhatsApp number" });
+  const region = oneOf(b.region, ["in", "ae"], "region", "in");
+  const ref = /^AIA-[A-Z0-9]{6,14}$/.test(b.ref || "") ? b.ref : genRef();
+  const courseCode = str(b.course_code, { max: 20 });
+  const course = courseCode ? await one(ctx.db, "SELECT id,title FROM courses WHERE code=?", courseCode) : null;
+  const ts = now();
+  let student = await one(ctx.db, "SELECT id FROM students WHERE email=?", mail);
+  if (!student) {
+    const r = await run(ctx.db, "INSERT INTO students (name,email,phone,country,tax_id,status,created_at) VALUES (?,?,?,?,?,'pending',?)",
+      name, mail, phone, region === "in" ? "India" : "UAE", str(b.tax_id, { max: 40 }), ts);
+    student = { id: r.meta.last_row_id };
+  }
+  const dup = await one(ctx.db, "SELECT id FROM enrolments WHERE ref=?", ref);
+  if (!dup) {
+    await run(ctx.db,
+      "INSERT INTO enrolments (ref,student_id,course_id,course_label,term_number,plan,region,amount_payable,coupon,status,source,note,created_at) VALUES (?,?,?,?,?,?,?,?,?,'pending','website',?,?)",
+      ref, student.id, course ? course.id : null, str(b.course_label, { max: 160 }) || (course && course.title) || "",
+      num(b.term_number, { min: 0, max: 2, def: 1 }), str(b.plan, { max: 40 }), region,
+      num(b.amount, { min: 0, max: 1e7, name: "amount" }), str(b.coupon, { max: 30 }), str(b.note, { max: 1000 }), ts);
+    await audit(ctx, "enrolment.website", `${ref} ${mail}`);
+  }
+  return json({ ok: true, ref });
+});
+
+// ================================================================ admin auth
+route("GET", "/api/admin/setup-status", {}, async (ctx) => {
+  const r = await one(ctx.db, "SELECT COUNT(*) AS n FROM admins");
+  return json({
+    needsSetup: r.n === 0,
+    setupKeyConfigured: !!ctx.env.ADMIN_SETUP_KEY,
+    encryptionConfigured: !!(ctx.env.ENCRYPTION_KEY && ctx.env.ENCRYPTION_KEY.length >= 16),
+  });
+});
+
+route("POST", "/api/admin/setup", {}, async (ctx) => {
+  const r = await one(ctx.db, "SELECT COUNT(*) AS n FROM admins");
+  if (r.n > 0) throw new HttpError(409, "Setup is already done. Sign in instead.");
+  if (!ctx.env.ADMIN_SETUP_KEY) throw new HttpError(503, "ADMIN_SETUP_KEY secret is not set in Cloudflare");
+  await throttle(ctx, "setup|" + ctx.ip);
+  if (!safeEqual(ctx.body.setupKey || "", ctx.env.ADMIN_SETUP_KEY)) {
+    await failAttempt(ctx, "setup|" + ctx.ip);
+    throw new HttpError(403, "Setup key is wrong");
+  }
+  const name = str(ctx.body.name, { required: true, max: 120, name: "name" });
+  const mail = email(ctx.body.email);
+  const ph = await hashPassword(password(ctx.body.password));
+  const ts = now();
+  const ins = await run(ctx.db, "INSERT INTO admins (name,email,role,pass_hash,created_at) VALUES (?,?,'owner',?,?)", name, mail, ph, ts);
+  await ctx.db.batch(Object.entries(DEFAULT_SETTINGS).map(([k, v]) => ctx.db.prepare("INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)").bind(k, v)));
+  await seedCourses(ctx.db, ts);
+  ctx.admin = { name, email: mail };
+  await audit(ctx, "setup.owner_created", mail);
+  const token = await newSession(ctx.db, "admin", ins.meta.last_row_id, ADMIN_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(ADMIN_COOKIE, token, ADMIN_TTL) });
+});
+
+route("POST", "/api/admin/login", {}, async (ctx) => {
+  const mail = email(ctx.body.email);
+  const key = `admin|${mail}|${ctx.ip}`;
+  await throttle(ctx, key);
+  const a = await one(ctx.db, "SELECT * FROM admins WHERE email=? AND active=1", mail);
+  if (!a || !(await verifyPassword(ctx.body.password, a.pass_hash))) {
+    await failAttempt(ctx, key);
+    throw new HttpError(401, "Email or password is wrong");
+  }
+  await run(ctx.db, "UPDATE admins SET last_login=? WHERE id=?", now(), a.id);
+  ctx.admin = a;
+  await audit(ctx, "admin.login");
+  const token = await newSession(ctx.db, "admin", a.id, ADMIN_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(ADMIN_COOKIE, token, ADMIN_TTL) });
+});
+
+route("POST", "/api/admin/logout", {}, async (ctx) => {
+  await endSession(ctx, ADMIN_COOKIE);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(ADMIN_COOKIE, "x", 0) });
+});
+
+route("GET", "/api/admin/me", ANY_STAFF, async (ctx) => json({ admin: ctx.admin }));
+
+route("POST", "/api/admin/password", ANY_STAFF, async (ctx) => {
+  const a = await one(ctx.db, "SELECT pass_hash FROM admins WHERE id=?", ctx.admin.id);
+  if (!(await verifyPassword(ctx.body.current, a.pass_hash))) throw new HttpError(400, "Current password is wrong");
+  await run(ctx.db, "UPDATE admins SET pass_hash=? WHERE id=?", await hashPassword(password(ctx.body.password)), ctx.admin.id);
+  await audit(ctx, "admin.password_changed");
+  return json({ ok: true });
+});
+
+// ================================================================ dashboard
+route("GET", "/api/admin/dashboard", ANY_STAFF, async (ctx) => {
+  const db = ctx.db;
+  const counts = await one(db, `SELECT
+    (SELECT COUNT(*) FROM students) AS students,
+    (SELECT COUNT(*) FROM students WHERE status='pending') AS pending,
+    (SELECT COUNT(*) FROM students WHERE status='active') AS active,
+    (SELECT COUNT(*) FROM courses WHERE status='published') AS courses,
+    (SELECT COUNT(*) FROM batches WHERE status IN ('planned','running')) AS batches,
+    (SELECT COUNT(*) FROM enrolments WHERE status IN ('pending','confirmed')) AS open_enrolments,
+    (SELECT COUNT(*) FROM ai_keys WHERE active=1) AS ai_keys`);
+  const money = await all(db, `SELECT e.region,
+      SUM(e.amount_payable) AS payable,
+      SUM(COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.enrolment_id=e.id),0)) AS paid
+    FROM enrolments e WHERE e.status!='cancelled' GROUP BY e.region`);
+  const recent = await all(db, `SELECT e.id,e.ref,e.created_at,e.status,e.amount_payable,e.region,s.name,s.phone,
+      COALESCE(c.title,e.course_label) AS course FROM enrolments e JOIN students s ON s.id=e.student_id
+      LEFT JOIN courses c ON c.id=e.course_id ORDER BY e.id DESC LIMIT 8`);
+  return json({ counts, money, recent });
+});
+
+// ================================================================ settings
+route("GET", "/api/admin/settings", ANY_STAFF, async (ctx) => json({ settings: await getSettings(ctx.db) }));
+route("PUT", "/api/admin/settings", ADMIN_ONLY, async (ctx) => {
+  const allowed = Object.keys(DEFAULT_SETTINGS);
+  const stmts = [];
+  for (const [k, v] of Object.entries(ctx.body)) {
+    if (!allowed.includes(k)) continue;
+    stmts.push(ctx.db.prepare("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k, str(v, { max: 300, name: k })));
+  }
+  if (stmts.length) await ctx.db.batch(stmts);
+  await audit(ctx, "settings.updated", Object.keys(ctx.body).join(", "));
+  return json({ settings: await getSettings(ctx.db) });
+});
+
+// ================================================================ courses, terms, modules
+function courseFields(b) {
+  return {
+    code: str(b.code, { required: true, max: 20, name: "code" }).toLowerCase().replace(/[^a-z0-9-]/g, ""),
+    title: str(b.title, { required: true, max: 120, name: "title" }),
+    audience: str(b.audience, { max: 120 }),
+    summary: str(b.summary, { max: 1000 }),
+    lab: str(b.lab, { max: 1000 }),
+    status: oneOf(b.status, ["draft", "published", "archived"], "status", "draft"),
+    sort: num(b.sort, { min: 0, max: 999 }),
+  };
+}
+route("GET", "/api/admin/courses", ANY_STAFF, async (ctx) => {
+  const courses = await all(ctx.db, `SELECT c.*,
+      (SELECT COUNT(*) FROM modules m JOIN terms t ON t.id=m.term_id WHERE t.course_id=c.id) AS modules,
+      (SELECT COUNT(*) FROM enrolments e WHERE e.course_id=c.id AND e.status!='cancelled') AS enrolments
+    FROM courses c ORDER BY c.sort, c.id`);
+  return json({ courses });
+});
+route("POST", "/api/admin/courses", ADMIN_ONLY, async (ctx) => {
+  const f = courseFields(ctx.body);
+  if (!f.code) throw new HttpError(400, "code must contain letters or numbers");
+  const ts = now();
+  const r = await run(ctx.db, "INSERT INTO courses (code,title,audience,summary,lab,status,sort,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+    f.code, f.title, f.audience, f.summary, f.lab, f.status, f.sort, ts, ts);
+  const id = r.meta.last_row_id;
+  await ctx.db.batch([1, 2].map((n) => ctx.db.prepare("INSERT INTO terms (course_id,number,title,weeks) VALUES (?,?,?,6)")
+    .bind(id, n, n === 1 ? "Term 1: Core job skills" : "Term 2: AI automation")));
+  await audit(ctx, "course.created", f.title);
+  return json({ id });
+});
+route("GET", "/api/admin/courses/:id", ANY_STAFF, async (ctx) => {
+  const course = await one(ctx.db, "SELECT * FROM courses WHERE id=?", ctx.params.id);
+  if (!course) throw new HttpError(404, "Course not found");
+  const terms = await all(ctx.db, "SELECT * FROM terms WHERE course_id=? ORDER BY number", course.id);
+  const modules = await all(ctx.db, "SELECT m.* FROM modules m JOIN terms t ON t.id=m.term_id WHERE t.course_id=? ORDER BY m.sort, m.id", course.id);
+  for (const t of terms) t.modules = modules.filter((m) => m.term_id === t.id);
+  return json({ course, terms });
+});
+route("PUT", "/api/admin/courses/:id", ADMIN_ONLY, async (ctx) => {
+  const f = courseFields(ctx.body);
+  await run(ctx.db, "UPDATE courses SET code=?,title=?,audience=?,summary=?,lab=?,status=?,sort=?,updated_at=? WHERE id=?",
+    f.code, f.title, f.audience, f.summary, f.lab, f.status, f.sort, now(), ctx.params.id);
+  await audit(ctx, "course.updated", f.title);
+  return json({ ok: true });
+});
+route("DELETE", "/api/admin/courses/:id", ADMIN_ONLY, async (ctx) => {
+  const used = await one(ctx.db, "SELECT (SELECT COUNT(*) FROM enrolments WHERE course_id=?) + (SELECT COUNT(*) FROM batches WHERE course_id=?) AS n", ctx.params.id, ctx.params.id);
+  if (used.n > 0) throw new HttpError(409, "This course has enrolments or batches. Archive it instead.");
+  const c = await one(ctx.db, "SELECT title FROM courses WHERE id=?", ctx.params.id);
+  await ctx.db.batch([
+    ctx.db.prepare("DELETE FROM modules WHERE term_id IN (SELECT id FROM terms WHERE course_id=?)").bind(ctx.params.id),
+    ctx.db.prepare("DELETE FROM terms WHERE course_id=?").bind(ctx.params.id),
+    ctx.db.prepare("DELETE FROM courses WHERE id=?").bind(ctx.params.id),
+  ]);
+  await audit(ctx, "course.deleted", c && c.title);
+  return json({ ok: true });
+});
+route("PUT", "/api/admin/terms/:id", ADMIN_ONLY, async (ctx) => {
+  const b = ctx.body;
+  await run(ctx.db, "UPDATE terms SET title=?,description=?,weeks=?,fee_in=?,fee_ae=?,tools=? WHERE id=?",
+    str(b.title, { required: true, max: 120, name: "title" }), str(b.description, { max: 2000 }),
+    num(b.weeks, { min: 0, max: 104, name: "weeks" }), num(b.fee_in, { min: 0, max: 1e7, name: "India fee" }),
+    num(b.fee_ae, { min: 0, max: 1e7, name: "UAE fee" }), str(b.tools, { max: 1000 }), ctx.params.id);
+  await audit(ctx, "term.updated", `term ${ctx.params.id}`);
+  return json({ ok: true });
+});
+function moduleFields(b) {
+  const video = str(b.video_url, { max: 500, name: "video URL" });
+  if (video && !/^https:\/\//.test(video)) throw new HttpError(400, "video URL must start with https://");
+  return {
+    title: str(b.title, { required: true, max: 200, name: "title" }),
+    kind: oneOf(b.kind, ["lesson", "lab", "task", "check", "project", "live"], "type", "lesson"),
+    summary: str(b.summary, { max: 1000 }),
+    content: str(b.content, { max: 50000, name: "content" }),
+    video_url: video,
+    tools: str(b.tools, { max: 500 }),
+    minutes: num(b.minutes, { min: 0, max: 10000, name: "minutes" }),
+    sort: num(b.sort, { min: 0, max: 9999 }),
+    status: oneOf(b.status, ["draft", "published"], "status", "draft"),
+  };
+}
+route("POST", "/api/admin/modules", ADMIN_ONLY, async (ctx) => {
+  const term = await one(ctx.db, "SELECT id FROM terms WHERE id=?", num(ctx.body.term_id, { min: 1, name: "term" }));
+  if (!term) throw new HttpError(404, "Term not found");
+  const f = moduleFields(ctx.body);
+  const r = await run(ctx.db, "INSERT INTO modules (term_id,title,kind,summary,content,video_url,tools,minutes,sort,status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    term.id, f.title, f.kind, f.summary, f.content, f.video_url, f.tools, f.minutes, f.sort, f.status);
+  await audit(ctx, "module.created", f.title);
+  return json({ id: r.meta.last_row_id });
+});
+route("PUT", "/api/admin/modules/:id", ADMIN_ONLY, async (ctx) => {
+  const f = moduleFields(ctx.body);
+  await run(ctx.db, "UPDATE modules SET title=?,kind=?,summary=?,content=?,video_url=?,tools=?,minutes=?,sort=?,status=? WHERE id=?",
+    f.title, f.kind, f.summary, f.content, f.video_url, f.tools, f.minutes, f.sort, f.status, ctx.params.id);
+  await audit(ctx, "module.updated", f.title);
+  return json({ ok: true });
+});
+route("DELETE", "/api/admin/modules/:id", ADMIN_ONLY, async (ctx) => {
+  await run(ctx.db, "DELETE FROM modules WHERE id=?", ctx.params.id);
+  await audit(ctx, "module.deleted", `module ${ctx.params.id}`);
+  return json({ ok: true });
+});
+
+// ================================================================ batches
+function batchFields(b) {
+  return {
+    course_id: num(b.course_id, { min: 1, name: "course" }),
+    term_number: num(b.term_number, { min: 1, max: 2, name: "term", def: 1 }),
+    name: str(b.name, { required: true, max: 120, name: "name" }),
+    mode: oneOf(b.mode, ["live", "self"], "mode", "live"),
+    start_date: date(b.start_date, "start date"),
+    end_date: date(b.end_date, "end date"),
+    capacity: num(b.capacity, { min: 1, max: 10000, name: "capacity", def: 30 }),
+    coach_id: b.coach_id ? num(b.coach_id, { min: 1, name: "coach" }) : null,
+    status: oneOf(b.status, ["planned", "running", "completed", "cancelled"], "status", "planned"),
+    schedule: str(b.schedule, { max: 300 }),
+  };
+}
+route("GET", "/api/admin/batches", ANY_STAFF, async (ctx) => {
+  const batches = await all(ctx.db, `SELECT b.*, c.title AS course, a.name AS coach,
+      (SELECT COUNT(*) FROM enrolments e WHERE e.batch_id=b.id AND e.status!='cancelled') AS enrolled
+    FROM batches b JOIN courses c ON c.id=b.course_id LEFT JOIN admins a ON a.id=b.coach_id
+    ORDER BY COALESCE(b.start_date,'9999') DESC, b.id DESC`);
+  return json({ batches });
+});
+route("POST", "/api/admin/batches", ADMIN_ONLY, async (ctx) => {
+  const f = batchFields(ctx.body);
+  const r = await run(ctx.db, "INSERT INTO batches (course_id,term_number,name,mode,start_date,end_date,capacity,coach_id,status,schedule) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    f.course_id, f.term_number, f.name, f.mode, f.start_date, f.end_date, f.capacity, f.coach_id, f.status, f.schedule);
+  await audit(ctx, "batch.created", f.name);
+  return json({ id: r.meta.last_row_id });
+});
+route("PUT", "/api/admin/batches/:id", ADMIN_ONLY, async (ctx) => {
+  const f = batchFields(ctx.body);
+  await run(ctx.db, "UPDATE batches SET course_id=?,term_number=?,name=?,mode=?,start_date=?,end_date=?,capacity=?,coach_id=?,status=?,schedule=? WHERE id=?",
+    f.course_id, f.term_number, f.name, f.mode, f.start_date, f.end_date, f.capacity, f.coach_id, f.status, f.schedule, ctx.params.id);
+  await audit(ctx, "batch.updated", f.name);
+  return json({ ok: true });
+});
+route("DELETE", "/api/admin/batches/:id", ADMIN_ONLY, async (ctx) => {
+  const used = await one(ctx.db, "SELECT COUNT(*) AS n FROM enrolments WHERE batch_id=?", ctx.params.id);
+  if (used.n > 0) throw new HttpError(409, "Students are assigned to this batch. Move them or cancel the batch instead.");
+  await run(ctx.db, "DELETE FROM batches WHERE id=?", ctx.params.id);
+  await audit(ctx, "batch.deleted", `batch ${ctx.params.id}`);
+  return json({ ok: true });
+});
+
+// ================================================================ students
+function studentFields(b) {
+  return {
+    name: str(b.name, { required: true, max: 120, name: "name" }),
+    email: email(b.email),
+    phone: str(b.phone, { max: 40 }),
+    country: str(b.country, { max: 60 }),
+    tax_id: str(b.tax_id, { max: 40 }),
+    notes: str(b.notes, { max: 2000 }),
+  };
+}
+route("GET", "/api/admin/students", ANY_STAFF, async (ctx) => {
+  const status = ctx.url.searchParams.get("status") || "";
+  const q = (ctx.url.searchParams.get("q") || "").trim();
+  let sql = `SELECT s.id,s.name,s.email,s.phone,s.country,s.status,s.created_at,s.last_login,
+      (SELECT COUNT(*) FROM enrolments e WHERE e.student_id=s.id AND e.status!='cancelled') AS enrolments
+    FROM students s WHERE 1=1`;
+  const args = [];
+  if (status) { sql += " AND s.status=?"; args.push(oneOf(status, ["pending", "active", "suspended", "completed"], "status")); }
+  if (q) { sql += " AND (s.name LIKE ? OR s.email LIKE ? OR s.phone LIKE ?)"; const like = `%${q.slice(0, 80)}%`; args.push(like, like, like); }
+  sql += " ORDER BY s.id DESC LIMIT 500";
+  return json({ students: await all(ctx.db, sql, ...args) });
+});
+route("POST", "/api/admin/students", ADMIN_ONLY, async (ctx) => {
+  const f = studentFields(ctx.body);
+  const r = await run(ctx.db, "INSERT INTO students (name,email,phone,country,tax_id,notes,status,created_at) VALUES (?,?,?,?,?,?,'pending',?)",
+    f.name, f.email, f.phone, f.country, f.tax_id, f.notes, now());
+  await audit(ctx, "student.created", f.email);
+  return json({ id: r.meta.last_row_id });
+});
+route("GET", "/api/admin/students/:id", ANY_STAFF, async (ctx) => {
+  const student = await one(ctx.db, "SELECT id,name,email,phone,country,tax_id,status,notes,created_at,approved_at,last_login, pass_hash IS NOT NULL AS has_password FROM students WHERE id=?", ctx.params.id);
+  if (!student) throw new HttpError(404, "Student not found");
+  const enrolments = await all(ctx.db, `SELECT e.*, COALESCE(c.title,e.course_label) AS course, b.name AS batch,
+      COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
+    FROM enrolments e LEFT JOIN courses c ON c.id=e.course_id LEFT JOIN batches b ON b.id=e.batch_id
+    WHERE e.student_id=? ORDER BY e.id DESC`, student.id);
+  const payments = await all(ctx.db, "SELECT p.*, e.ref FROM payments p JOIN enrolments e ON e.id=p.enrolment_id WHERE e.student_id=? ORDER BY p.paid_on DESC, p.id DESC", student.id);
+  return json({ student, enrolments, payments });
+});
+route("PUT", "/api/admin/students/:id", ADMIN_ONLY, async (ctx) => {
+  const f = studentFields(ctx.body);
+  await run(ctx.db, "UPDATE students SET name=?,email=?,phone=?,country=?,tax_id=?,notes=? WHERE id=?", f.name, f.email, f.phone, f.country, f.tax_id, f.notes, ctx.params.id);
+  await audit(ctx, "student.updated", f.email);
+  return json({ ok: true });
+});
+// Approve / give portal access. Returns a one-time password to share with the student.
+route("POST", "/api/admin/students/:id/access", ADMIN_ONLY, async (ctx) => {
+  const s = await one(ctx.db, "SELECT id,email FROM students WHERE id=?", ctx.params.id);
+  if (!s) throw new HttpError(404, "Student not found");
+  const pw = ctx.body.password ? password(ctx.body.password) : randomPassword();
+  await run(ctx.db, "UPDATE students SET status='active', pass_hash=?, approved_at=COALESCE(approved_at,?) WHERE id=?", await hashPassword(pw), now(), s.id);
+  await run(ctx.db, "DELETE FROM sessions WHERE kind='student' AND user_id=?", s.id);
+  await audit(ctx, "student.access_granted", s.email);
+  return json({ ok: true, password: pw, email: s.email });
+});
+route("POST", "/api/admin/students/:id/status", ADMIN_ONLY, async (ctx) => {
+  const st = oneOf(ctx.body.status, ["pending", "active", "suspended", "completed"], "status");
+  const s = await one(ctx.db, "SELECT email,pass_hash FROM students WHERE id=?", ctx.params.id);
+  if (!s) throw new HttpError(404, "Student not found");
+  if (st === "active" && !s.pass_hash) throw new HttpError(400, "Use 'Give portal access' first, to set a password");
+  await run(ctx.db, "UPDATE students SET status=? WHERE id=?", st, ctx.params.id);
+  if (st !== "active") await run(ctx.db, "DELETE FROM sessions WHERE kind='student' AND user_id=?", ctx.params.id);
+  await audit(ctx, "student.status", `${s.email} → ${st}`);
+  return json({ ok: true });
+});
+
+// ================================================================ enrolments & payments
+route("GET", "/api/admin/enrolments", ANY_STAFF, async (ctx) => {
+  const status = ctx.url.searchParams.get("status") || "";
+  let sql = `SELECT e.*, s.name, s.email, s.phone, COALESCE(c.title,e.course_label) AS course, b.name AS batch,
+      COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
+    FROM enrolments e JOIN students s ON s.id=e.student_id LEFT JOIN courses c ON c.id=e.course_id LEFT JOIN batches b ON b.id=e.batch_id`;
+  const args = [];
+  if (status) { sql += " WHERE e.status=?"; args.push(oneOf(status, ["pending", "confirmed", "completed", "cancelled"], "status")); }
+  sql += " ORDER BY e.id DESC LIMIT 500";
+  return json({ enrolments: await all(ctx.db, sql, ...args) });
+});
+function enrolFields(b) {
+  return {
+    course_id: b.course_id ? num(b.course_id, { min: 1, name: "course" }) : null,
+    term_number: num(b.term_number, { min: 0, max: 2, name: "term", def: 1 }),
+    plan: str(b.plan, { max: 40 }),
+    batch_id: b.batch_id ? num(b.batch_id, { min: 1, name: "batch" }) : null,
+    region: oneOf(b.region, ["in", "ae"], "region", "in"),
+    amount_payable: num(b.amount_payable, { min: 0, max: 1e7, name: "amount" }),
+    status: oneOf(b.status, ["pending", "confirmed", "completed", "cancelled"], "status", "pending"),
+    note: str(b.note, { max: 1000 }),
+  };
+}
+route("POST", "/api/admin/enrolments", ADMIN_ONLY, async (ctx) => {
+  const sid = num(ctx.body.student_id, { min: 1, name: "student" });
+  if (!(await one(ctx.db, "SELECT id FROM students WHERE id=?", sid))) throw new HttpError(404, "Student not found");
+  const f = enrolFields(ctx.body);
+  const ref = genRef();
+  await run(ctx.db, "INSERT INTO enrolments (ref,student_id,course_id,term_number,plan,batch_id,region,amount_payable,status,source,note,created_at) VALUES (?,?,?,?,?,?,?,?,?,'admin',?,?)",
+    ref, sid, f.course_id, f.term_number, f.plan, f.batch_id, f.region, f.amount_payable, f.status, f.note, now());
+  await audit(ctx, "enrolment.created", ref);
+  return json({ ref });
+});
+route("PUT", "/api/admin/enrolments/:id", ADMIN_ONLY, async (ctx) => {
+  const f = enrolFields(ctx.body);
+  await run(ctx.db, "UPDATE enrolments SET course_id=?,term_number=?,plan=?,batch_id=?,region=?,amount_payable=?,status=?,note=? WHERE id=?",
+    f.course_id, f.term_number, f.plan, f.batch_id, f.region, f.amount_payable, f.status, f.note, ctx.params.id);
+  await audit(ctx, "enrolment.updated", `enrolment ${ctx.params.id} ${f.status}`);
+  return json({ ok: true });
+});
+route("POST", "/api/admin/payments", ADMIN_ONLY, async (ctx) => {
+  const b = ctx.body;
+  const e = await one(ctx.db, "SELECT id,ref FROM enrolments WHERE id=?", num(b.enrolment_id, { min: 1, name: "enrolment" }));
+  if (!e) throw new HttpError(404, "Enrolment not found");
+  const amount = num(b.amount, { min: 0.01, max: 1e7, name: "amount" });
+  await run(ctx.db, "INSERT INTO payments (enrolment_id,amount,method,paid_on,reference,note,recorded_by,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    e.id, amount, oneOf(b.method, ["upi", "bank", "cash", "card", "cheque", "other"], "method", "upi"),
+    date(b.paid_on, "payment date") || now().slice(0, 10), str(b.reference, { max: 120 }), str(b.note, { max: 500 }), ctx.admin.id, now());
+  await audit(ctx, "payment.recorded", `${e.ref} ${amount}`);
+  return json({ ok: true });
+});
+route("DELETE", "/api/admin/payments/:id", ADMIN_ONLY, async (ctx) => {
+  const p = await one(ctx.db, "SELECT p.amount, e.ref FROM payments p JOIN enrolments e ON e.id=p.enrolment_id WHERE p.id=?", ctx.params.id);
+  if (!p) throw new HttpError(404, "Payment not found");
+  await run(ctx.db, "DELETE FROM payments WHERE id=?", ctx.params.id);
+  await audit(ctx, "payment.deleted", `${p.ref} ${p.amount}`);
+  return json({ ok: true });
+});
+
+// ================================================================ AI keys and models
+route("GET", "/api/admin/ai", ADMIN_ONLY, async (ctx) => {
+  const keys = await all(ctx.db, "SELECT k.id,k.provider,k.label,k.last4,k.active,k.created_at,k.last_tested,k.last_status,a.name AS created_by FROM ai_keys k LEFT JOIN admins a ON a.id=k.created_by ORDER BY k.id DESC");
+  const s = await getSettings(ctx.db);
+  const settings = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith("ai_")));
+  return json({ keys, settings, encryptionConfigured: !!(ctx.env.ENCRYPTION_KEY && ctx.env.ENCRYPTION_KEY.length >= 16) });
+});
+route("POST", "/api/admin/ai/keys", ADMIN_ONLY, async (ctx) => {
+  const provider = oneOf(ctx.body.provider, PROVIDERS, "provider");
+  const key = str(ctx.body.key, { required: true, max: 400, name: "API key" });
+  if (/\s/.test(key) || key.length < 20) throw new HttpError(400, "That does not look like an API key");
+  const keyEnc = await encrypt(ctx.env.ENCRYPTION_KEY, key);
+  const r = await run(ctx.db, "INSERT INTO ai_keys (provider,label,key_enc,last4,active,created_by,created_at) VALUES (?,?,?,?,1,?,?)",
+    provider, str(ctx.body.label, { max: 80 }), keyEnc, key.slice(-4), ctx.admin.id, now());
+  // Only one active key per provider.
+  await run(ctx.db, "UPDATE ai_keys SET active=0 WHERE provider=? AND id!=?", provider, r.meta.last_row_id);
+  await audit(ctx, "ai.key_added", `${provider} …${key.slice(-4)}`);
+  return json({ id: r.meta.last_row_id });
+});
+route("POST", "/api/admin/ai/keys/:id/activate", ADMIN_ONLY, async (ctx) => {
+  const k = await one(ctx.db, "SELECT provider,last4 FROM ai_keys WHERE id=?", ctx.params.id);
+  if (!k) throw new HttpError(404, "Key not found");
+  await run(ctx.db, "UPDATE ai_keys SET active=(id=?) WHERE provider=?", ctx.params.id, k.provider);
+  await audit(ctx, "ai.key_activated", `${k.provider} …${k.last4}`);
+  return json({ ok: true });
+});
+route("DELETE", "/api/admin/ai/keys/:id", ADMIN_ONLY, async (ctx) => {
+  const k = await one(ctx.db, "SELECT provider,last4 FROM ai_keys WHERE id=?", ctx.params.id);
+  if (!k) throw new HttpError(404, "Key not found");
+  await run(ctx.db, "DELETE FROM ai_keys WHERE id=?", ctx.params.id);
+  await audit(ctx, "ai.key_deleted", `${k.provider} …${k.last4}`);
+  return json({ ok: true });
+});
+// Checks a stored key by listing the provider's models (no tokens are spent).
+route("POST", "/api/admin/ai/keys/:id/test", ADMIN_ONLY, async (ctx) => {
+  const k = await one(ctx.db, "SELECT * FROM ai_keys WHERE id=?", ctx.params.id);
+  if (!k) throw new HttpError(404, "Key not found");
+  const key = await decrypt(ctx.env.ENCRYPTION_KEY, k.key_enc);
+  let res;
+  try {
+    if (k.provider === "anthropic") {
+      res = await fetch("https://api.anthropic.com/v1/models?limit=20", { headers: { "x-api-key": key, "anthropic-version": "2026-10-21" } });
+    } else if (k.provider === "openai") {
+      res = await fetch("https://api.openai.com/v1/models", { headers: { authorization: `Bearer ${key}` } });
+    } else {
+      res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=20", { headers: { "x-goog-api-key": key } });
+    }
+  } catch (e) {
+    res = null;
+  }
+  let status, models = [];
+  if (!res) status = "Could not reach the provider";
+  else if (res.ok) {
+    const data = await res.json().catch(() => ({}));
+    models = (data.data || data.models || []).map((m) => m.id || m.name).filter(Boolean).slice(0, 20);
+    status = "OK";
+  } else status = res.status === 401 || res.status === 403 ? "Key rejected by provider" : `Provider error ${res.status}`;
+  await run(ctx.db, "UPDATE ai_keys SET last_tested=?, last_status=? WHERE id=?", now(), status, k.id);
+  await audit(ctx, "ai.key_tested", `${k.provider} …${k.last4}: ${status}`);
+  return json({ status, models });
+});
+route("PUT", "/api/admin/ai/settings", ADMIN_ONLY, async (ctx) => {
+  const b = ctx.body;
+  const model = (v, n) => {
+    v = str(v, { max: 80, name: n });
+    if (v && !/^[a-zA-Z0-9._:\/-]+$/.test(v)) throw new HttpError(400, `${n} has invalid characters`);
+    return v;
+  };
+  const vals = {
+    ai_model_mentor: model(b.ai_model_mentor, "Mentor model"),
+    ai_model_grader: model(b.ai_model_grader, "Grader model"),
+    ai_model_roleplay: model(b.ai_model_roleplay, "Role-play model"),
+    ai_monthly_budget_usd: String(num(b.ai_monthly_budget_usd, { min: 0, max: 1e6, name: "budget" })),
+    ai_mentor_enabled: b.ai_mentor_enabled ? "1" : "0",
+  };
+  await ctx.db.batch(Object.entries(vals).map(([k, v]) =>
+    ctx.db.prepare("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k, v)));
+  await audit(ctx, "ai.settings_updated");
+  return json({ ok: true });
+});
+
+// ================================================================ staff accounts
+route("GET", "/api/admin/admins", ADMIN_ONLY, async (ctx) => {
+  return json({ admins: await all(ctx.db, "SELECT id,name,email,role,active,created_at,last_login FROM admins ORDER BY id") });
+});
+route("POST", "/api/admin/admins", OWNER, async (ctx) => {
+  const name = str(ctx.body.name, { required: true, max: 120, name: "name" });
+  const mail = email(ctx.body.email);
+  const role = oneOf(ctx.body.role, ROLES, "role", "admin");
+  const pw = ctx.body.password ? password(ctx.body.password) : randomPassword();
+  await run(ctx.db, "INSERT INTO admins (name,email,role,pass_hash,created_at) VALUES (?,?,?,?,?)", name, mail, role, await hashPassword(pw), now());
+  await audit(ctx, "staff.created", `${mail} (${role})`);
+  return json({ ok: true, password: pw });
+});
+route("PUT", "/api/admin/admins/:id", OWNER, async (ctx) => {
+  const role = oneOf(ctx.body.role, ROLES, "role");
+  const active = ctx.body.active ? 1 : 0;
+  if (ctx.params.id === ctx.admin.id && (role !== "owner" || !active)) throw new HttpError(400, "You cannot remove your own owner access");
+  await run(ctx.db, "UPDATE admins SET role=?, active=? WHERE id=?", role, active, ctx.params.id);
+  if (!active) await run(ctx.db, "DELETE FROM sessions WHERE kind='admin' AND user_id=?", ctx.params.id);
+  await audit(ctx, "staff.updated", `admin ${ctx.params.id}: ${role}, ${active ? "active" : "disabled"}`);
+  return json({ ok: true });
+});
+route("POST", "/api/admin/admins/:id/reset-password", OWNER, async (ctx) => {
+  const pw = randomPassword();
+  await run(ctx.db, "UPDATE admins SET pass_hash=? WHERE id=?", await hashPassword(pw), ctx.params.id);
+  await run(ctx.db, "DELETE FROM sessions WHERE kind='admin' AND user_id=?", ctx.params.id);
+  await audit(ctx, "staff.password_reset", `admin ${ctx.params.id}`);
+  return json({ ok: true, password: pw });
+});
+
+route("GET", "/api/admin/audit", ADMIN_ONLY, async (ctx) => {
+  return json({ entries: await all(ctx.db, "SELECT * FROM audit ORDER BY id DESC LIMIT 300") });
+});
+
+// ================================================================ student portal
+route("POST", "/api/student/login", {}, async (ctx) => {
+  const mail = email(ctx.body.email);
+  const key = `student|${mail}|${ctx.ip}`;
+  await throttle(ctx, key);
+  const s = await one(ctx.db, "SELECT * FROM students WHERE email=?", mail);
+  if (!s || !s.pass_hash || !(await verifyPassword(ctx.body.password, s.pass_hash))) {
+    await failAttempt(ctx, key);
+    throw new HttpError(401, "Email or password is wrong");
+  }
+  if (s.status !== "active") throw new HttpError(403, s.status === "pending" ? "Your access is not active yet. Our team will confirm on WhatsApp." : "Your access is not active. Please contact the academy.");
+  await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), s.id);
+  const token = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, token, STUDENT_TTL) });
+});
+route("POST", "/api/student/logout", {}, async (ctx) => {
+  await endSession(ctx, STUDENT_COOKIE);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, "x", 0) });
+});
+route("GET", "/api/student/me", { student: true }, async (ctx) => {
+  const enrolments = await all(ctx.db, `SELECT e.id,e.ref,e.course_id,e.term_number,e.plan,e.region,e.amount_payable,e.status,
+      COALESCE(c.title,e.course_label) AS course, b.name AS batch, b.start_date, b.schedule,
+      COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
+    FROM enrolments e LEFT JOIN courses c ON c.id=e.course_id LEFT JOIN batches b ON b.id=e.batch_id
+    WHERE e.student_id=? AND e.status IN ('confirmed','completed') ORDER BY e.id`, ctx.student.id);
+  for (const e of enrolments) {
+    if (!e.course_id) { e.terms = []; continue; }
+    const terms = await all(ctx.db, "SELECT id,number,title,description,weeks,tools FROM terms WHERE course_id=? AND (?=0 OR number=?) ORDER BY number", e.course_id, e.term_number, e.term_number);
+    for (const t of terms) {
+      t.modules = await all(ctx.db, "SELECT id,title,kind,summary,content,video_url,tools,minutes FROM modules WHERE term_id=? AND status='published' ORDER BY sort,id", t.id);
+    }
+    e.terms = terms;
+  }
+  const s = await getSettings(ctx.db);
+  return json({ student: ctx.student, enrolments, academy: { name: s.academy_name, whatsapp: s.whatsapp } });
+});
+route("POST", "/api/student/password", { student: true }, async (ctx) => {
+  const s = await one(ctx.db, "SELECT pass_hash FROM students WHERE id=?", ctx.student.id);
+  if (!(await verifyPassword(ctx.body.current, s.pass_hash))) throw new HttpError(400, "Current password is wrong");
+  await run(ctx.db, "UPDATE students SET pass_hash=? WHERE id=?", await hashPassword(password(ctx.body.password)), ctx.student.id);
+  return json({ ok: true });
+});

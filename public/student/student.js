@@ -13,8 +13,8 @@ const START = { lab: "Start the AI live lab", task: "Start with the AI", check: 
 function weeks(mods, aiLabs, locked) {
   const groups = [];
   for (const m of mods) {
-    const w = /^Week (\d+) · /.exec(m.title);
-    const key = w ? `Week ${w[1]}` : "";
+    const w = /^(Week \d+|Intro) · /.exec(m.title);
+    const key = w ? (w[1] === "Intro" ? "Start here: course intro" : w[1]) : "";
     let g = groups[groups.length - 1];
     if (!g || g.key !== key) groups.push((g = { key, mods: [] }));
     g.mods.push({ ...m, short: w ? m.title.slice(w[0].length) : m.title });

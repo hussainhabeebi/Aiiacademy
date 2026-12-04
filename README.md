@@ -67,7 +67,7 @@ Online gateways (Razorpay for India, Stripe or Tabby for the UAE) can be added l
 
 ### AI Accounts Officer curriculum and AI live labs
 
-The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 1 = weeks 1-5 (accounting basics and core, Excel, Power BI), Term 2 = weeks 6-12 (AI, OCR, receivables and payables, VAT and GST, n8n, Tally and ERPNext, AI accountant workflow, capstone). Each week has lessons, **two live classes** (explain, practise together, explore), an **AI live lab** and **AI daily checks**: 104 modules in all.
+The full 12-week AI Accounts Officer course is in `lib/curriculum/acc.js`: Term 1 = weeks 1-5 (accounting basics and core, Excel, Power BI), Term 2 = weeks 6-12 (AI, OCR, receivables and payables, VAT and GST, n8n, Tally and ERPNext, AI accountant workflow, capstone). It starts with an **intro** (how the course works, job opportunities, time saved with AI, and a live orientation). Each week has lessons, **two live classes** (explain, practise together, explore), an **AI live lab** and **AI daily checks**: 108 modules in all.
 
 - New installs get it automatically. On an existing site, open Admin → Courses → AI Accounts Officer and press **Load full curriculum**. It replaces that course's modules (fees stay).
 - Live classes: edit the module and put the class link (later the recording) in the video URL field; students see a "Join the live class" button.

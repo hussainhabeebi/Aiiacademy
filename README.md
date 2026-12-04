@@ -14,7 +14,8 @@ The Aii Academy website, admin console (LMS backend) and student portal. Hosted 
 ## Files
 
 - `public/`: everything served to browsers
-  - `index.html`, `js/app.js`: the public website (pages, enrolment form, the 15 tool demos)
+  - `index.html`, `js/app.js`: the public website (pages, enrolment form, the 15 tool demos). Dark cinematic design: neural-network hero canvas, scroll reveals, a phone preview of the student app. On phones it behaves like an app: compact top bar, bottom tab bar (Home, Courses, Enrol, Tools, Business), swipe carousels and page transitions. Course outlines, lab companies and bosses live in `CO` in `js/app.js`.
+  - `manifest.webmanifest`: lets visitors add the site to their home screen as an app
   - `admin/`: admin console (`index.html`, `admin.js`, `admin.css`)
   - `student/`: student portal
   - `assets/`: logo and favicon

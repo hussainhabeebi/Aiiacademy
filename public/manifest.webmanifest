@@ -1,0 +1,13 @@
+{
+  "name": "Aii Academy",
+  "short_name": "Aii Academy",
+  "description": "AI career courses and AI automation for India and the UAE.",
+  "start_url": "/#home",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07040f",
+  "theme_color": "#07040f",
+  "icons": [
+    { "src": "/assets/aii-academy-logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

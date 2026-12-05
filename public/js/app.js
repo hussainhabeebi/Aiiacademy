@@ -163,5 +163,11 @@ const loop=()=>{if($("v-home").classList.contains("on")&&!document.hidden)draw()
 size();addEventListener("resize",size);loop()}
 $("yr").textContent=new Date().getFullYear();
 
+// Top 3 point holders (students who opted in to the leaderboard) and any festival event.
+(async()=>{try{const r=await fetch("/api/public/top").then(x=>x.ok?x.json():null);if(!r)return;
+const E=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+if(r.top&&r.top.length){$("podium").innerHTML=r.top.map(t=>`<div class="card p${t.rank}"><span class="md">${["🥇","🥈","🥉"][t.rank-1]}</span><b>${E(t.name)}</b><small>${E(t.course)}</small><span class="pts">${Number(t.xp).toLocaleString("en-IN")}</span><small>points</small></div>`).join("");$("topband").hidden=false;$("topband").querySelectorAll(".rv").forEach(x=>x.classList.add("in"))}
+if(r.festival){const f=$("festbar");f.textContent=`🎉 ${r.festival.name}: ${r.festival.x}× points for students until ${r.festival.end}${r.festival.note?" · "+r.festival.note:""}`;f.hidden=false}}catch{}})();
+
 rows();opts();go();
 }

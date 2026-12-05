@@ -323,6 +323,25 @@ footer b{color:#fff;display:block;margin-bottom:10px;font-family:"Outfit";font-s
 footer a{text-decoration:none;display:block;padding:3px 0}footer a:hover{color:#fff}
 footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
 @media(max-width:900px){footer .wrap{grid-template-columns:1fr 1fr}footer .wrap>div:first-child{grid-column:1/-1}}
+/* the series, top 3, festival */
+.festbar{display:block;text-align:center;padding:10px 16px;background:linear-gradient(90deg,#ff7a00,#ffb000);color:#2b1300;font-weight:600;text-decoration:none}
+.sgrid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:18px;align-items:start}
+.epmock{background:linear-gradient(160deg,#1a0b3d,#2a0b66 60%,#0b4f4a);border-color:var(--line2)}
+.epmock .k{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--lilac);margin:0 0 6px}
+.epmock h3{font-size:26px;margin:0 0 10px}.epmock .prev{color:var(--mut);margin:0 0 12px}
+.epmock .clue{background:rgba(255,255,255,.07);border-radius:12px;padding:9px 12px;margin:6px 0;font-size:14.5px}.epmock .clue.lock{opacity:.55;font-style:italic}
+.epmock .call{margin:14px 0 8px}
+.duel{display:flex;gap:4px;border-radius:12px;overflow:hidden;font-size:13px;font-weight:600}
+.duel span{flex:0 0 var(--w);padding:8px 10px;background:rgba(196,181,253,.18);white-space:nowrap;overflow:hidden}.duel span+span{background:rgba(34,211,238,.2)}
+.epmock .cliff{margin:14px 0 0;padding:12px 14px;border:1px dashed var(--line2);border-radius:12px;color:#ffd166}.epmock .cliff i{color:var(--ink)}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tiles .card{padding:18px}.tiles .e{font-size:24px;display:block;margin-bottom:8px}.tiles h3{font-size:16px;margin:0 0 4px}.tiles p{color:var(--mut);margin:0;font-size:14px}
+.podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end}
+.podium .card{text-align:center;padding:26px 18px}.podium .card.p1{order:2;padding-top:40px;border-color:rgba(255,176,0,.5);box-shadow:0 0 60px rgba(255,176,0,.15)}.podium .p2{order:1}.podium .p3{order:3}
+.podium .md{font-size:44px;display:block}.podium b{display:block;font-size:20px;margin:6px 0 2px}.podium .pts{font:700 28px "Instrument Sans",sans-serif;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.podium small{color:var(--mut);display:block}
+@media (max-width:1100px){.sgrid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:720px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.podium{grid-template-columns:minmax(0,1fr)}.podium .card{order:0!important}}
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"EducationalOrganization","name":"Aii Academy","legalName":"Aiingo Technologies LLP","url":"https://aiiacademy.in/","telephone":"+91 92920 04435","address":{"@type":"PostalAddress","streetAddress":"Workhaus, 1st Floor, The Souk, Swagathamad","addressLocality":"Kottakkal","postalCode":"676510","addressRegion":"Kerala","addressCountry":"IN"}}</script>
 </head>
@@ -347,11 +366,12 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <main>
 <!-- HOME -->
 <section class="view" id="v-home">
+<a class="festbar" id="festbar" href="#courses" hidden></a>
 <div class="hero">
 <canvas id="net" aria-hidden="true"></canvas>
 <div class="wrap">
 <div>
-<a class="pill rv" href="#courses"><b>New</b> 5 courses · 248 story lessons<span class="lg"> · AI labs every week</span> →</a>
+<a class="pill rv" href="#series"><b>New</b> Every course is now a series<span class="lg"> · cases, cliffhangers, your call</span> →</a>
 <h1 class="rv d1">Learn the job.<br><span class="grad">Then let AI do it.</span></h1>
 <p class="lead rv d2">AI career courses for accounts, sales, marketing, business and startups. You work inside a virtual company with an AI boss, learn every task by hand, then automate it with AI, ERP and n8n. Built in Kerala and the UAE, taught in English and Malayalam.</p>
 <div class="ctas rv d3"><a class="btn glow" href="#courses">Explore courses</a><a class="btn ghost" href="#skill-score">Get your free AI Skill Score</a></div>
@@ -380,6 +400,33 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <div class="card st s2 spot rv d1"><span class="n">TERM 2 · WEEKS 6–9</span><div class="big">With AI</div><p>The same tasks with ChatGPT, Claude, Copilot and OCR, plus the five checks that catch AI mistakes before your boss does.</p></div>
 <div class="card st s3 spot rv d2"><span class="n">WEEKS 10–12 · CAPSTONE</span><div class="big">Automated</div><p>NextAiERP, n8n, Leadvyne and ERPNext workflows that run on their own, then a capstone you can show in interviews.</p></div>
 </div>
+</div></div>
+
+<div class="band series" id="series" style="padding-top:0"><div class="wrap">
+<div class="head"><div><p class="eyebrow rv">New for 2027 · every course is a series</p><h2 class="rv d1">You won't want to stop<br>at <span class="grad">one chapter.</span></h2></div><p class="rv d2">Each week is an episode at your course's company. Solve the case, make the call, train your AI junior, then wait for what happens next.</p></div>
+<div class="sgrid">
+<div class="card epmock rv"><p class="k">🎬 Sample chapter · Al Noor Trading</p><h3>The Bank Detail Switch</h3><p class="prev">Previously: a supplier emails new bank details on a Friday evening. Rahim wants it paid today.</p>
+<div class="clue">🔎 The email domain is one letter different.</div><div class="clue">🔎 The invoice total matches last month's, to the fils.</div><div class="clue lock">🔒 Clue 3 opens after your next lesson</div>
+<p class="call"><b>🔀 Your call:</b> pay now and keep Rahim happy, or hold and call the supplier?</p>
+<div class="duel"><span style="--w:38%">Pay now 38%</span><span style="--w:62%">Hold &amp; call 62%</span></div>
+<p class="cliff">To be continued… <i>On Monday, a second email arrives. From the real supplier.</i></p></div>
+<div class="tiles">
+<div class="card spot rv"><span class="e">🗂️</span><h3>Mystery case files</h3><p>Every lesson opens a clue. Use the week's skill to crack the case.</p></div>
+<div class="card spot rv d1"><span class="e">🔀</span><h3>Your call, your story</h3><p>Choices move the Company Pulse and come back chapters later. See how your batch split.</p></div>
+<div class="card spot rv d2"><span class="e">🏁</span><h3>Hand vs AI race</h3><p>Every task timed both ways, with a counter of the hours AI now saves you.</p></div>
+<div class="card spot rv"><span class="e">🤖</span><h3>Train an AI junior</h3><p>Your intern bot makes confident mistakes. Correct it and get it promoted.</p></div>
+<div class="card spot rv d1"><span class="e">🧭</span><h3>Field missions</h3><p>A short real-world task each week, at a shop, office or with family.</p></div>
+<div class="card spot rv d2"><span class="e">💼</span><h3>Paid tasks</h3><p>Finish a chapter, unlock a small job you can offer a local business, with a ready pitch.</p></div>
+<div class="card spot rv"><span class="e">🃏</span><h3>Skill cards</h3><p>Collect a card for every chapter and share it on WhatsApp or Instagram.</p></div>
+<div class="card spot rv d1"><span class="e">👥</span><h3>Squads &amp; museum</h3><p>Squads of four race each week. The mistake museum shows what everyone gets wrong.</p></div>
+<div class="card spot rv d2"><span class="e">🔊</span><h3>Listen in Malayalam</h3><p>Chapter recaps read aloud, plus "make it about me" examples from your own life.</p></div>
+</div>
+</div>
+</div></div>
+
+<div class="band" id="topband" style="padding-top:0" hidden><div class="wrap">
+<div class="head"><div><p class="eyebrow rv">Top of the academy</p><h2 class="rv d1">Our <span class="grad">top 3</span> learners</h2></div><p class="rv d2">All-time points from lessons, games, cases, missions and labs. Only students who chose to appear on the leaderboard are shown.</p></div>
+<div class="podium" id="podium"></div>
 </div></div>
 
 <div class="band" style="padding-top:0"><div class="wrap">

@@ -5,7 +5,9 @@
 //   (each course has its own office and boss, e.office), a "guess first" question, the lesson points, then games
 //   (swipe to sort, pick the best move, balance the books with worked and faded examples, spot the mistake) with a confidence rating on every answer. Every question becomes a review
 //   card in Leitner boxes. Afterwards: explain it in your own words, AI-made extra questions, next lesson.
-// Profile: skill map, badges, portfolio, reflections, leaderboard opt-in. Ask Aii tutor everywhere.
+// Story: the course as a series (chapters, case files, decisions and Company Pulse, races, missions, the AI junior, paid tasks,
+//   skill cards, squads, mistake museum, audio recaps).
+// Profile: past self, make-it-about-me, skill map, badges, portfolio, reflections, leaderboard opt-in. Ask Aii tutor everywhere.
 (() => {
 "use strict";
 const app = document.getElementById("app");
@@ -82,7 +84,21 @@ function ordered(e) { return e.terms.flatMap((t) => t.modules); }
 const weekOf = (m) => { const w = /^(Week \d+|Intro) · /.exec(m.title); return w ? (w[1] === "Intro" ? "Course intro" : w[1]) : ""; };
 
 // Mastery learning (when the academy turns it on): a week's lessons open after 80%+ in every game of the week before.
+// Chapter drops (when the academy turns them on): each week opens on its day, counted from the batch's start date.
+function dropOf(m, e) {
+  if (!D.chapterDrops || !e.start_date || m.kind !== "lesson") return null;
+  const n = weekNum(m.week);
+  if (!n) return null;
+  const term = e.terms.find((t) => t.number === (e.term_number || 1)) || e.terms[0];
+  const first = term ? Math.min(...groupWeeks(term.modules).map((g) => weekNum(g.key)).filter(Boolean)) : 1;
+  if (!isFinite(first) || n < first) return null;
+  const day = new Date(Date.parse(e.start_date + "T00:00:00Z") + (n - first) * 7 * 864e5).toISOString().slice(0, 10);
+  return day > D.today ? day : null;
+}
+const daysTo = (day) => Math.max(1, Math.round((Date.parse(day) - Date.parse(D.today)) / 864e5));
 function gate(m, e) {
+  const drop = dropOf(m, e);
+  if (drop) return { drop, week: m.week, behind: [] };
   if (!D.masteryGate || m.kind !== "lesson") return null;
   const weeks = courseWeeks(e);
   const i = weeks.findIndex((g) => g.mods.includes(m));
@@ -122,7 +138,7 @@ function ring(pct, size = 54, label = "") {
 }
 
 // ---------------------------------------------------------------- shell and tabs
-const TABS = [["today", "🏠", "Today"], ["course", "📚", "Course"], ["me", "👤", "Profile"]];
+const TABS = [["today", "🏠", "Today"], ["story", "🎬", "Story"], ["course", "📚", "Course"], ["me", "👤", "Profile"]];
 function tabNow() { const h = location.hash.slice(1); return TABS.some((t) => t[0] === h) ? h : "today"; }
 
 function shell() {
@@ -145,6 +161,7 @@ function render(opts = {}) {
   xpc.textContent = `⚡ ${st.xp} XP`; xpc.title = `Level ${lv.n}: ${lv.name}`;
   const view = document.getElementById("view");
   if (tab === "course") renderCourse(view, opts);
+  else if (tab === "story") renderStory(view);
   else if (tab === "me") renderMe(view);
   else renderToday(view);
   if (!opts.keepScroll && !opts.week && !opts.module) scrollTo(0, 0);
@@ -221,7 +238,9 @@ function renderToday(view) {
       <button class="big" data-go="${nx.id}">${nx.kind === "lesson" ? "▶ Play" : "Open"}</button></div>${left}</section>`
     : all.length ? `<section class="card cont"><p class="eyebrow">All caught up</p><h2>🎉 You've finished everything that's open.</h2></section>` : "";
   const gated = all.find((m) => m.kind === "lesson" && !m.done && gate(m, e));
-  const gateNote = gated && !nx ? "" : gated ? `<p class="small mut" style="margin:-6px 0 14px">🔒 ${esc(gated.week)} lessons open after 80% in every ${esc(gate(gated, e).week)} game.</p>` : "";
+  const gq = gated && gate(gated, e);
+  const gateNote = !gq ? "" : gq.drop ? `<section class="card drop"><p class="eyebrow">🎬 Next chapter drops in</p><h2>${plural(daysTo(gq.drop), "day")}</h2><p class="small mut">${esc(gated.week)} opens on ${esc(gq.drop)}. Until then: practise, solve the case file, do your field mission.</p></section>`
+    : nx ? `<p class="small mut" style="margin:-6px 0 14px">🔒 ${esc(gated.week)} lessons open after 80% in every ${esc(gq.week)} game.</p>` : "";
   const due = dueCount(e), weak = weakCount(e);
   const practice = `<section class="card prac"><div class="crow"><div><p class="eyebrow">Daily practice · spaced review</p><h2>${st.practiceToday ? "✓ Done for today" : due ? `${plural(due, "card")} due` : "5-minute practice"}</h2>
       <p class="small mut">${st.practiceToday ? "Come back tomorrow: the cards you missed return first." : "Questions come back just before you'd forget them. Up to +21 XP."}${weak ? ` · ${weak} weak` : ""}</p></div>
@@ -243,8 +262,9 @@ function renderToday(view) {
   const board = D.student.leaderboard ? `<section class="card" id="board"><p class="eyebrow">🏆 This week's leaderboard</p><p class="small mut">Loading…</p></section>` : "";
   const rings = `<section class="card"><div class="spread"><h2 style="margin:0">Your weeks</h2><span class="small mut">${doneN} of ${all.length} done</span></div>
     <div class="rings">${weeks.map((g) => { const d = g.mods.filter((m) => m.done).length; return `<button class="rw" data-week="${g.id}" title="${esc(g.key)}: ${d} of ${g.mods.length} done">${ring(d / g.mods.length, 58, g.key === "Start here" ? "★" : g.key.replace("Week ", ""))}<small>${esc(g.key === "Start here" ? "Intro" : g.key)}</small></button>`; }).join("")}</div></section>`;
-  view.innerHTML = `${hero}${warn}${e.locked ? lockedNote(e) : ""}${cont}${gateNote}<div class="two">${practice}${inbox || liveCard}</div>${inbox ? `<div class="two">${liveCard}${reflect}</div>` : reflect}${board}${rings}`;
+  view.innerHTML = `${festivalBanner()}${hero}${warn}${e.locked ? lockedNote(e) : ""}${cont}${gateNote}${storyTeaser(e)}<div class="two">${practice}${inbox || liveCard}</div>${inbox ? `<div class="two">${liveCard}${reflect}</div>` : reflect}${board}${rings}`;
   view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => go(+b.dataset.go)));
+  view.querySelector("[data-tostory]")?.addEventListener("click", () => { location.hash = "#story"; });
   view.querySelectorAll("[data-week]").forEach((b) => (b.onclick = () => { location.hash = "#course"; render({ week: b.dataset.week }); }));
   view.querySelector("#prac").onclick = () => openPractice(e);
   view.querySelector("#weak")?.addEventListener("click", () => openPractice(e, true));
@@ -277,7 +297,7 @@ function moduleHtml(m, e, cs) {
     const steps = lessonSteps(m), nPoints = buildCards(m).filter((c) => c.t === "point").length;
     const ms = Math.round(mastery(m, e, cs) * 100);
     body = `${m.summary ? `<p><b>${esc(m.summary)}</b></p>` : ""}
-      ${g ? `<p class="gatemsg">🔒 Opens after 80% in every ${esc(g.week)} game. Replay: ${g.behind.map((x) => `<a href="#" data-play="${x.id}">${esc(x.short)}</a>`).join(", ")}</p>`
+      ${g && g.drop ? `<p class="gatemsg">🎬 This chapter drops on ${esc(g.drop)} (in ${plural(daysTo(g.drop), "day")}).</p>` : g ? `<p class="gatemsg">🔒 Opens after 80% in every ${esc(g.week)} game. Replay: ${g.behind.map((x) => `<a href="#" data-play="${x.id}">${esc(x.short)}</a>`).join(", ")}</p>`
         : `<button class="big play" data-play="${m.id}">▶ ${m.done ? "Play again" : "Play lesson"}<small>${nPoints} cards${m.play && m.play.game ? ` · 🎮 ${steps.length} questions` : ""}${m.play && m.play.challenge ? " · 🕵️ bonus" : ""}</small></button>`}
       ${steps.length && m.done ? `<p class="small mut" style="margin:10px 0 0">Mastery ${ms}% · best game ${Math.round(((m.score ?? 0) / 6) * 100)}%${ms < 100 ? " · reviews in your daily practice raise it" : " 🏅"}</p>` : ""}
       <details class="astext"><summary>Read as text</summary><div class="txt">${esc(m.content || "Content coming soon.")}</div></details>`;
@@ -380,6 +400,9 @@ function badges() {
     ["🪞", "Reflective", "Write 3 weekly reflections", D.enrolments.reduce((a, e) => a + (e.reflections || []).length, 0) >= 3],
     ["🤖", "AI teammate", "Finish an AI lab", mods.some((m) => (m.kind === "lab" || m.kind === "task") && m.done)],
     ["🎓", "Halfway there", "Finish half the course", mods.length && mods.filter((m) => m.done).length >= mods.length / 2],
+    ["🗂️", "Detective", "Solve 3 case files", D.enrolments.some((e) => e.story && e.story.weeks.filter((w) => w.case.solved).length >= 3)],
+    ["🧑‍🏫", "Mentor", "Get your AI junior promoted", D.enrolments.some((e) => e.story && e.story.intern.taught >= 3)],
+    ["🧭", "Explorer", "Finish 3 field missions", D.enrolments.some((e) => e.story && e.story.weeks.filter((w) => w.mission.done).length >= 3)],
   ];
 }
 function renderMe(view) {
@@ -399,6 +422,7 @@ function renderMe(view) {
   const refl = D.enrolments.flatMap((x) => x.reflections || []);
   view.innerHTML = `<div class="card"><h2>${esc(D.student.name)}</h2><p class="small mut" style="margin-top:-6px">${esc(D.student.email)}</p>
       <div class="stats"><div><b>${st.xp}</b><span>XP</span></div><div><b>🔥 ${st.streak}</b><span>day streak · best ${st.best}</span></div><div><b>${lessons.filter((m) => m.done).length}/${lessons.length}</b><span>lessons</span></div><div><b>${lv.n}</b><span>${esc(lv.name)}</span></div></div></div>
+    ${e ? pastSelf(e) : ""}${aboutForm()}
     <div class="card"><h2>Badges</h2><div class="badges">${bs.map(([i, n, how, got]) => `<div class="bd${got ? " got" : ""}" title="${esc(how)}"><span>${i}</span><b>${esc(n)}</b><small>${esc(how)}</small></div>`).join("")}</div></div>
     ${skills ? `<div class="card"><h2>Skill map</h2><p class="small mut" style="margin-top:-6px">Mastery grows when you answer a lesson's questions right again on later days. ⚠️ marks a blind spot: answered wrong while sure. Ask Aii and the AI labs use this map to pitch tasks at your level.</p>${skills}</div>` : ""}
     <div class="card"><h2>Career levels</h2><ol class="levels">${LEVELS.map(([x, n], i) => `<li class="${i + 1 <= lv.n ? "got" : ""}"><b>${esc(n)}</b><span class="small mut">${x} XP</span></li>`).join("")}</ol>
@@ -408,6 +432,7 @@ function renderMe(view) {
     ${refl.length ? `<div class="card"><h2>My reflections</h2>${refl.map((r) => `<div class="rf"><b>${esc(r.week_key)}</b>${r.learned ? `<p><span class="mut">Learned:</span> ${esc(r.learned)}</p>` : ""}${r.confused ? `<p><span class="mut">Confused:</span> ${esc(r.confused)}</p>` : ""}${r.apply ? `<p><span class="mut">Will use it:</span> ${esc(r.apply)}</p>` : ""}</div>`).join("")}</div>` : ""}
     <div class="card"><h2>Leaderboard</h2><label class="tog"><input type="checkbox" id="lbt"${D.student.leaderboard ? " checked" : ""}> <span>Show me on my batch's weekly leaderboard (first name and initial only)</span></label></div>
     <form class="card" id="pw"><h2>Change password</h2><div class="grid g2"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+ characters)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><p class="small" id="pmsg" role="status"></p><button>Change password</button></form>`;
+  bindAbout(view);
   view.querySelector("#lbt").onchange = async (ev) => {
     try { await api("POST", "/student/settings", { leaderboard: ev.target.checked }); D.student.leaderboard = ev.target.checked; toast(ev.target.checked ? "You're on the leaderboard" : "Removed from the leaderboard"); }
     catch (x) { toast(x.message); ev.target.checked = !ev.target.checked; }
@@ -504,19 +529,20 @@ function openPlayer(id) {
   if (!x) return;
   const { m, e } = x;
   const g = gate(m, e);
-  if (g) return toast(`🔒 Reach 80% in every ${g.week} game first`);
+  if (g) return toast(g.drop ? `🎬 ${g.week} drops on ${g.drop}` : `🔒 Reach 80% in every ${g.week} game first`);
   aiCtx = m;
   const cards = buildCards(m);
   const points = cards.filter((c) => c.t === "point").length;
   const o = overlay(m.short || m.title);
   let i = 0, inGame = false, guess;
   o.innerHTML = `<div class="pbar">${cards.map(() => "<i><b></b></i>").join("")}</div>
-    <div class="ptop"><span class="small">${esc(m.short || m.title)}</span><button class="x" aria-label="Close lesson">✕</button></div>
+    <div class="ptop"><button class="x" data-listen aria-label="Listen to this card" title="Listen">🔊</button><span class="small">${esc(m.short || m.title)}</span><button class="x" data-close aria-label="Close lesson">✕</button></div>
     <div class="stage" aria-live="polite"></div>
     <div class="pnav"><button class="ghost sm" data-prev aria-label="Previous card">←</button><span class="small pcount"></span><button class="sm" data-next aria-label="Next card">→</button></div>`;
   const stage = o.querySelector(".stage"), bars = [...o.querySelectorAll(".pbar i")];
   const close = () => { o.close(); render({ keepScroll: true, module: location.hash === "#course" ? id : undefined }); };
-  o.querySelector(".x").onclick = close;
+  o.querySelector("[data-close]").onclick = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); close(); };
+  o.querySelector("[data-listen]").onclick = () => speak(stage.innerText.replace(/Tap or swipe to start →/, ""));
   const show = (dir = 0) => {
     i = Math.max(0, Math.min(cards.length - 1, i));
     let pointN = 0;
@@ -587,7 +613,7 @@ function openPlayer(id) {
       ${explainStep ? `<div class="explain"><p class="kick">🧠 Explain it in your own words</p><p class="q">Why is this the answer? “${esc(explainStep.text || explainStep.q || explainStep.event || explainStep.prompt)}”</p>
         <textarea rows="2" aria-label="Your explanation" placeholder="One line, in English or Malayalam…"></textarea>
         <div class="rbtns row2"><button class="light" data-reveal>Compare with the answer</button>${D.aiTutor ? '<button class="ghost light" data-askcheck>✨ Ask Aii to check</button>' : ""}</div><p class="model" hidden></p></div>` : ""}
-      <div class="rbtns">${nextLesson ? (nextOpen ? `<button class="big light" data-nextl="${nextLesson.id}">Next lesson ▶</button>` : `<p class="meta">🔒 Next week opens at 80%+ in every game of this week.</p>`) : ""}${nextAny && nextAny !== nextLesson && nextAny.kind !== "lesson" ? `<button class="ghost light" data-nexta="${nextAny.id}">Next: ${esc(KIND[nextAny.kind] || "")}</button>` : ""}
+      <div class="rbtns">${nextLesson ? (nextOpen ? `<button class="big light" data-nextl="${nextLesson.id}">Next lesson ▶</button>` : `<p class="meta">${gate(nextLesson, e).drop ? `🎬 The next chapter drops on ${esc(gate(nextLesson, e).drop)}.` : "🔒 Next week opens at 80%+ in every game of this week."}</p>`) : ""}${nextAny && nextAny !== nextLesson && nextAny.kind !== "lesson" ? `<button class="ghost light" data-nexta="${nextAny.id}">Next: ${esc(KIND[nextAny.kind] || "")}</button>` : ""}
       ${total && D.aiTutor && m.play && m.play.game ? '<button class="ghost light" data-more>✨ 5 new AI questions like these</button>' : ""}
       ${total ? '<button class="ghost light" data-again>Play again</button>' : ""}<button class="ghost light" data-back>Back to course</button></div></div>`;
     if (ratio >= 0.8 && total) confetti(stage);
@@ -605,7 +631,7 @@ function openPlayer(id) {
     q("[data-back]").onclick = () => { o.close(); location.hash = "#course"; render({ module: m.id }); };
   };
   show();
-  o.querySelector(".x").focus();
+  o.querySelector("[data-close]").focus();
 }
 
 // AI-made variations: fresh questions on the same idea (not saved as review cards).
@@ -948,6 +974,265 @@ function openInbox() {
   const b = sheet(`📥 ${of.boss}'s inbox`, `${of.company} · today's task from ${of.boss}`);
   if (!D.aiTutor) return aiLocked(b, "The inbox");
   chatBox(b, { key: `aii-inbox-${D.today}`, path: "/student/inbox", body: {}, starter: true, placeholder: `Reply to ${of.boss}…`, restartLabel: "Ask for a different task" }).focus();
+}
+
+// ---------------------------------------------------------------- the story: the course as a series
+// Chapters (one per week) with "previously" and a cliffhanger, a mystery case file whose clues open lesson by lesson,
+// choose-your-path decisions that move the Company Pulse and echo in later chapters (with how the batch split),
+// hand-vs-AI races and an hours-saved counter, a field mission, the AI junior the student trains, a paid task
+// to offer a real business, collectible skill cards, squads and the mistake museum.
+const weekNum = (key) => { const x = /^Week (\d+)$/.exec(key || ""); return x ? +x[1] : 0; };
+function chapters(e) {
+  const S = e.story;
+  if (!S) return [];
+  const byWeek = new Map(courseWeeks(e).filter((g) => weekNum(g.key)).map((g) => [weekNum(g.key), g]));
+  return S.weeks.map((w) => {
+    const g = byWeek.get(w.week);
+    const lessons = g ? g.mods.filter((m) => m.kind === "lesson") : [];
+    const done = lessons.filter((m) => m.done).length;
+    const finished = lessons.length > 0 && done === lessons.length;
+    return { ...w, g, lessons, done, finished, clues: lessons.length ? Math.min(3, Math.floor((done / lessons.length) * 3 + 1e-9)) : 0, decision: S.decisions.find((d) => d.week === w.week) };
+  });
+}
+function currentChapter(e) {
+  const ch = chapters(e);
+  return ch.find((c) => !c.finished) || ch[ch.length - 1];
+}
+const hoursSaved = (e) => chapters(e).filter((c) => c.finished).reduce((a, c) => a + (c.race.hand - c.race.ai), 0);
+const fmtHours = (min) => (min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}` : `${min} min`);
+const INTERN_RANKS = ["Trainee", "Junior", "Associate", "Senior", "Team lead"];
+const internRank = (n) => INTERN_RANKS[Math.min(INTERN_RANKS.length - 1, Math.floor(n / 3))];
+
+// Audio episodes: the browser reads the chapter aloud. Malayalam needs a Malayalam voice on the device.
+function speak(text, lang = "en-IN") {
+  if (!("speechSynthesis" in window)) { toast("Audio isn't available in this browser"); return false; }
+  speechSynthesis.cancel();
+  const voices = speechSynthesis.getVoices();
+  const voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.startsWith(lang.slice(0, 2)));
+  if (lang.startsWith("ml") && !voice) { toast("No Malayalam voice on this device. Read it below."); return false; }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang; if (voice) u.voice = voice; u.rate = lang.startsWith("ml") ? 0.9 : 0.95;
+  speechSynthesis.speak(u);
+  return true;
+}
+if ("speechSynthesis" in window) speechSynthesis.getVoices();
+
+function festivalBanner() {
+  const f = D.festival;
+  return f ? `<div class="fest"><b>🎉 ${esc(f.name)}: ${f.x}× points</b><span>${esc(f.note || "Every point you earn counts extra while it runs.")} Ends ${esc(f.end)}.</span></div>` : "";
+}
+function pulseHtml(S, compact) {
+  const icon = { cash: "💰", trust: "🤝", team: "💪" };
+  return `<div class="pulse${compact ? " sm" : ""}">${["cash", "trust", "team"].map((k) => { const v = S.pulse[k];
+    return `<div class="pm"><span>${icon[k]} ${esc(S.labels[k])}</span><div class="pbarx"><i style="width:${v}%" class="${v >= 60 ? "hi" : v >= 40 ? "mid" : "lo"}"></i></div><b>${v}</b></div>`; }).join("")}</div>`;
+}
+
+// The compact chapter card on Today.
+function storyTeaser(e) {
+  const S = e.story;
+  if (!S) return "";
+  const c = currentChapter(e);
+  const pending = chapters(e).filter((x) => x.finished && ((x.decision && x.decision.chose == null) || !x.case.solved || !x.teach.done)).length;
+  return `<section class="card ep" data-tostory><div class="crow"><div><p class="eyebrow">🎬 Chapter ${c.week} · ${esc(officeOf(e).company)}</p><h2>${esc(c.title)}</h2>
+      <p class="small mut">${esc(c.previously)}</p></div><button class="big">Open</button></div>
+    <div class="epfoot"><span>🔎 ${c.clues}/3 clues</span><span>⏱ ${fmtHours(hoursSaved(e))} saved with AI</span>${pending ? `<span class="hot">⚡ ${plural(pending, "thing")} waiting</span>` : ""}</div>
+    ${pulseHtml(S, true)}</section>`;
+}
+
+function renderStory(view) {
+  const e = D.enrolments[0];
+  if (!e || !e.story) { view.innerHTML = `${festivalBanner()}<div class="card"><h2>The story</h2><p>Your course's story opens here once you're enrolled.</p></div>`; return; }
+  const S = e.story, of = officeOf(e), ch = chapters(e), c = currentChapter(e);
+  const echoes = S.echoes.filter((x) => x.week === c.week);
+  const saved = hoursSaved(e);
+  const decisionsDue = ch.filter((x) => x.finished && x.decision && x.decision.chose == null).map((x) => x.decision);
+  const teachDue = ch.filter((x) => x.finished && !x.teach.done);
+  const caseDue = ch.filter((x) => x.finished && !x.case.solved && x.week !== c.week);
+  const head = `<section class="card epi"><p class="eyebrow">🎬 ${esc(e.course)} · Chapter ${c.week} of ${ch.length}</p><h1>${esc(c.title)}</h1>
+      <p>${esc(c.previously)}</p>
+      ${echoes.map((x) => `<p class="echo">↩️ <b>Because of your choice (${esc(x.from)}):</b> ${esc(x.text)}</p>`).join("")}
+      <div class="rowb"><button class="ghost sm" data-say="en">🔊 Listen</button><button class="ghost sm" data-say="ml">🔊 മലയാളം</button>${c.finished ? "" : `<button class="sm" data-go="${(c.lessons.find((m) => !m.done) || c.lessons[0] || {}).id || ""}">▶ Continue chapter (${c.done}/${c.lessons.length})</button>`}</div>
+      <details class="mltext"><summary>Read the Malayalam recap</summary><p lang="ml">${esc(c.ml)}</p></details>
+      ${c.finished ? `<div class="cliff"><p class="kick">To be continued…</p><p>${esc(c.hook)}</p></div>` : ""}</section>`;
+  const pulse = `<section class="card"><div class="spread"><h2 style="margin:0">📈 Company Pulse · ${esc(of.company)}</h2></div><p class="small mut">Your decisions, solved cases, missions and paid tasks move these. They start at 50.</p>${pulseHtml(S)}</section>`;
+  const decisions = decisionsDue.map((d) => `<section class="card dec" data-dec="${esc(d.id)}"><p class="eyebrow">🔀 Your call · ${esc(of.boss)} needs a decision</p><h2>${esc(d.title)}</h2><p>${esc(d.situation)}</p>
+      <div class="opts">${d.options.map((o, i) => `<button class="opt" data-choice="${i}">${esc(o)}</button>`).join("")}</div><p class="small mut">No right answer. It changes what happens later. +10 XP</p></section>`).join("");
+  const caseCard = (x, open) => {
+    const k = x.case;
+    const clues = k.clues.map((t, i) => (i < x.clues || x.finished ? `<li>🔎 ${esc(t)}</li>` : `<li class="lockd">🔒 Clue ${i + 1}: finish another lesson of week ${x.week}</li>`)).join("");
+    return `<section class="card case${k.solved ? " solved" : ""}" data-case="${x.week}"><p class="eyebrow">🗂️ Case file · week ${x.week}${k.solved ? " · ✅ solved" : ""}</p><h2>${esc(k.title)}</h2><p>${esc(k.brief)}</p><ul class="clues">${clues}</ul>
+      ${k.solved ? `<p class="reveal"><b>Solved:</b> ${esc(k.options[k.answer])}. ${esc(k.reveal)}</p>`
+        : x.finished ? `<p class="q"><b>${esc(k.q)}</b></p><div class="opts">${k.options.map((o, i) => `<button class="opt" data-ans="${i}">${esc(o)}</button>`).join("")}</div><p class="small mut">First try +25 XP${k.tries ? ` · ${plural(k.tries, "try")} so far` : ""}</p>`
+        : open ? `<p class="small mut">Solve it when you've finished this week's lessons: every lesson opens a clue.</p>` : ""}</section>`;
+  };
+  const race = `<section class="card race"><p class="eyebrow">🏁 Hand vs AI · chapter ${c.week}</p><h2>${esc(c.race.task)}</h2>
+      <div class="lane"><span>✍️ By hand</span><div class="track"><i class="hand" style="--t:${c.race.hand}"></i></div><b>${fmtHours(c.race.hand)}</b></div>
+      <div class="lane"><span>🤖 With AI</span><div class="track"><i class="ai" style="width:${Math.max(4, Math.round((c.race.ai / c.race.hand) * 100))}%"></i></div><b>${fmtHours(c.race.ai)}</b></div>
+      <p class="saved">⏱ <b>${fmtHours(saved)}</b> saved so far across ${plural(ch.filter((x) => x.finished).length, "finished chapter")}, if you do each task once with the AI method.</p></section>`;
+  const intern = `<section class="card intern"><div class="who"><span class="av" aria-hidden="true">${esc(S.intern.avatar)}</span><div><b>${esc(S.intern.name)} · AI ${esc(internRank(S.intern.taught))}</b><small>${esc(S.intern.intro)}</small></div></div>
+      <p class="small mut">Taught ${S.intern.taught} of ${ch.length}. Every 3 corrections, ${esc(S.intern.name)} is promoted.</p>
+      ${teachDue.slice(0, 1).map((x) => `<div class="teach" data-teach="${x.week}"><p class="bubble">“${esc(x.teach.claim)}”</p><p class="small"><b>Correct ${esc(S.intern.name)}:</b></p><div class="opts">${x.teach.options.map((o, i) => `<button class="opt" data-ans="${i}">${esc(o)}</button>`).join("")}</div></div>`).join("")
+        || `<p class="small">${c.finished ? "All caught up." : `${esc(S.intern.name)} has a new question when you finish chapter ${c.week}.`}</p>`}</section>`;
+  const mx = c.mission;
+  const mission = `<section class="card mission" data-mis="${c.week}"><p class="eyebrow">🧭 Field mission · chapter ${c.week} · +20 XP</p><h2>${esc(mx.title)}</h2><ol>${mx.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+      ${mx.done ? `<p class="reveal">✅ Done: ${esc(mx.note)}</p>` : c.finished ? `<label class="small" for="misnote"><b>Proof:</b> ${esc(mx.proof)}</label><textarea id="misnote" rows="2" maxlength="600"></textarea><button class="sm" data-misdone>Submit mission</button>` : `<p class="small mut">Do it this week. You can submit it when the chapter's lessons are done. Proof: ${esc(mx.proof)}</p>`}</section>`;
+  const gigs = ch.filter((x) => x.finished);
+  const gx = gigs[gigs.length - 1];
+  const gig = gx ? `<section class="card gig" data-gig="${gx.week}"><p class="eyebrow">💼 Paid task unlocked · after chapter ${gx.week}</p><h2>${esc(gx.gig.title)}</h2>
+      <p><b>Who needs it:</b> ${esc(gx.gig.client)}</p><p><b>You deliver:</b> ${esc(gx.gig.deliver)}</p><p class="bubble">${esc(gx.gig.pitch)}</p>
+      <div class="rowb"><button class="ghost sm" data-copy>📋 Copy pitch</button>${gx.gig.done ? '<span class="small">✅ You offered it</span>' : '<button class="sm" data-offered>I offered it to someone · +10 XP</button>'}</div>
+      <p class="small mut">Set your own price, agree it before you start, and never ask for passwords or bank logins.</p></section>`
+    : `<section class="card gig"><p class="eyebrow">💼 Paid tasks</p><p class="small mut">Finish a chapter to unlock a small real job you can offer a local business.</p></section>`;
+  const cards = `<section class="card"><h2>🃏 Skill cards</h2><p class="small mut" style="margin-top:-6px">One for every chapter you finish. Tap to save or share.</p>
+      <div class="sks">${ch.map((x) => `<button class="skc${x.finished ? " got" : ""}" ${x.finished ? `data-card="${x.week}"` : "disabled"}><small>Ch ${x.week}</small><b>${esc(x.finished ? x.card.skill : "???")}</b></button>`).join("")}</div></section>`;
+  view.innerHTML = `${festivalBanner()}${head}${decisions}${caseCard(c, true)}${caseDue.map((x) => caseCard(x)).join("")}${pulse}<div class="two">${race}${intern}</div><div class="two">${mission}${gig}</div>
+    <section class="card" id="squad"><p class="eyebrow">👥 Your squad</p><p class="small mut">Loading…</p></section>
+    <section class="card" id="museum"><p class="eyebrow">🏛️ Mistake museum</p><p class="small mut">Loading…</p></section>${cards}`;
+  const post = async (body, btns) => {
+    btns.forEach((b) => (b.disabled = true));
+    try { const r = await api("POST", "/student/story", { course_id: e.course_id, ...body }); D.stats = r.stats; if (r.gained) toast(`+${r.gained} XP`); return r; }
+    catch (x) { toast(x.message); btns.forEach((b) => (b.disabled = false)); return null; }
+  };
+  view.querySelectorAll("[data-go]").forEach((b) => b.dataset.go && (b.onclick = () => go(+b.dataset.go)));
+  view.querySelector('[data-say="en"]').onclick = () => speak(`Chapter ${c.week}. ${c.title}. ${c.previously} ${echoes.map((x) => x.text).join(" ")} ${c.finished ? `To be continued. ${c.hook}` : ""}`);
+  view.querySelector('[data-say="ml"]').onclick = () => { if (!speak(c.ml, "ml-IN")) view.querySelector(".mltext").open = true; };
+  view.querySelectorAll("[data-dec]").forEach((box) => box.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = async () => {
+    const d = S.decisions.find((x) => x.id === box.dataset.dec);
+    const r = await post({ kind: "decision", id: d.id, choice: +b.dataset.choice }, [...box.querySelectorAll("button")]);
+    if (!r) return;
+    d.chose = r.chose; d.result = r.result; d.effect = r.effect;
+    for (const k of ["cash", "trust", "team"]) S.pulse[k] = Math.max(0, Math.min(100, S.pulse[k] + (r.effect[k] || 0)));
+    const fx = ["cash", "trust", "team"].filter((k) => r.effect[k]).map((k) => `${esc(S.labels[k])} ${r.effect[k] > 0 ? "+" : ""}${r.effect[k]}`).join(" · ");
+    box.innerHTML = `<p class="eyebrow">🔀 You decided</p><h2>${esc(d.options[r.chose])}</h2><p>${esc(r.result)}</p>${fx ? `<p class="small"><b>Pulse:</b> ${fx}</p>` : ""}
+      <div class="split">${d.options.map((o, i) => `<div class="${i === r.chose ? "mine" : ""}"><span>${esc(o)}</span><div class="pbarx"><i style="width:${r.split[i]}%"></i></div><b>${r.split[i]}%</b></div>`).join("")}</div>
+      <p class="small mut">${r.voters > 1 ? `How ${plural(r.voters, "classmate")} decided (you included).` : "You're the first in your batch to decide."} The consequences show up in a later chapter…</p>`;
+    D.enrolments[0].story = S;
+  })));
+  view.querySelectorAll("[data-case]").forEach((box) => box.querySelectorAll("[data-ans]").forEach((b) => (b.onclick = async () => {
+    const wk = +box.dataset.case, x = S.weeks.find((w) => w.week === wk);
+    const r = await post({ kind: "case", week: wk, answer: +b.dataset.ans }, [b]);
+    if (!r) return;
+    if (r.correct) {
+      Object.assign(x.case, { solved: true, answer: r.answer, reveal: r.reveal }); S.pulse.trust = Math.min(100, S.pulse.trust + 2);
+      confetti(box); setTimeout(() => render({ keepScroll: true }), 900);
+    } else { b.classList.add("bad"); x.case.tries = r.tries; toast("Not quite. Look at the clues again."); }
+  })));
+  view.querySelectorAll("[data-teach]").forEach((box) => box.querySelectorAll("[data-ans]").forEach((b) => (b.onclick = async () => {
+    const wk = +box.dataset.teach, x = S.weeks.find((w) => w.week === wk);
+    const r = await post({ kind: "teach", week: wk, answer: +b.dataset.ans }, [b]);
+    if (!r) return;
+    if (r.correct) {
+      const before = internRank(S.intern.taught);
+      Object.assign(x.teach, { done: true, answer: r.answer, thanks: r.thanks }); S.intern.taught++;
+      box.innerHTML = `<p class="bubble">“${esc(r.thanks)}”</p>`;
+      if (internRank(S.intern.taught) !== before) { toast(`🎉 ${S.intern.name} was promoted to ${internRank(S.intern.taught)}!`, true); confetti(box); }
+      setTimeout(() => render({ keepScroll: true }), 1800);
+    } else { b.classList.add("bad"); toast(`That's not it. ${S.intern.name} is still confused.`); }
+  })));
+  const md = view.querySelector("[data-misdone]");
+  if (md) md.onclick = async () => {
+    const note = view.querySelector("#misnote").value.trim();
+    if (note.length < 5) return view.querySelector("#misnote").focus();
+    const r = await post({ kind: "mission", week: c.week, note }, [md]);
+    if (r) { Object.assign(S.weeks.find((w) => w.week === c.week).mission, { done: true, note }); S.pulse.team = Math.min(100, S.pulse.team + 2); render({ keepScroll: true }); }
+  };
+  const gb = view.querySelector("[data-gig]");
+  if (gb) {
+    gb.querySelector("[data-copy]").onclick = () => navigator.clipboard?.writeText(gx.gig.pitch).then(() => toast("Pitch copied"), () => toast("Couldn't copy"));
+    const of2 = gb.querySelector("[data-offered]");
+    if (of2) of2.onclick = async () => { const r = await post({ kind: "gig", week: gx.week }, [of2]); if (r) { S.weeks.find((w) => w.week === gx.week).gig.done = true; S.pulse.cash = Math.min(100, S.pulse.cash + 2); render({ keepScroll: true }); } };
+  }
+  view.querySelectorAll("[data-card]").forEach((b) => (b.onclick = () => skillCard(e, ch.find((x) => x.week === +b.dataset.card))));
+  loadSquad(view.querySelector("#squad"));
+  loadMuseum(view.querySelector("#museum"), e);
+}
+
+async function loadSquad(box) {
+  try {
+    const r = await api("GET", "/student/squad");
+    if (!r.squad) return box.remove();
+    const q = r.squad;
+    box.innerHTML = `<div class="spread"><p class="eyebrow" style="margin:0">👥 Squad ${esc(q.name)} · #${q.rank} of ${q.of}</p><b>${q.xp} XP this week</b></div>
+      <ol class="board">${q.members.map((m) => `<li class="${m.me ? "me-row" : ""}"><span class="nm">${esc(m.name)}</span><b>${m.xp} XP</b></li>`).join("")}</ol>
+      ${r.top.length > 1 ? `<p class="small mut" style="margin:8px 0 4px">Squad race this week:</p><div class="sqr">${r.top.map((g) => `<span class="${g.mine ? "mine" : ""}">${esc(g.name)} ${g.xp}</span>`).join("")}</div>` : ""}
+      <p class="small mut" style="margin:6px 0 0">Squads of four from your batch. Every point you earn lifts your squad. Names show only for classmates on the leaderboard.</p>`;
+  } catch { box.remove(); }
+}
+async function loadMuseum(box, e) {
+  try {
+    const r = await api("GET", `/student/museum?course=${e.course_id}`);
+    const rows = r.rows.map((x) => ({ ...x, c: CARDS.get(x.k) })).filter((x) => x.c);
+    box.innerHTML = `<p class="eyebrow">🏛️ Mistake museum</p><h2 style="margin-top:0">The questions your course gets wrong most</h2>
+      ${rows.length ? `<ol class="museum">${rows.map((x) => { const s = x.c.step; return `<li><p>${esc(s.text || s.q || s.event || s.prompt)}</p><p class="small mut">Missed ${plural(x.misses, "time")} by ${plural(x.people, "student")}${x.mine ? " · you too" : ""} · ${esc(x.c.m.short || x.c.m.title)}</p>${s.why ? `<details><summary>Why people slip</summary><p class="small">${esc(s.why)}</p></details>` : ""}</li>`; }).join("")}</ol>`
+        : '<p class="small mut">Nothing here yet. Mistakes are how everyone learns: the most-missed questions will show up here.</p>'}`;
+  } catch { box.remove(); }
+}
+
+// A collectible skill card as an image (1080 × 1350) to save or share.
+function skillCard(e, c) {
+  const cv = document.createElement("canvas");
+  cv.width = 1080; cv.height = 1350;
+  const g = cv.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 1080, 1350);
+  grad.addColorStop(0, "#1a0b3d"); grad.addColorStop(0.55, "#420490"); grad.addColorStop(1, "#0f766e");
+  g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
+  g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 6; g.strokeRect(40, 40, 1000, 1270);
+  const wrap = (text, x, y, max, lh) => { let line = ""; for (const w of String(text).split(" ")) { const t = line ? `${line} ${w}` : w; if (g.measureText(t).width > max && line) { g.fillText(line, x, y); line = w; y += lh; } else line = t; } g.fillText(line, x, y); return y + lh; };
+  g.fillStyle = "#fff"; g.textAlign = "center";
+  g.font = "600 40px system-ui, sans-serif"; g.fillText(D.academy.name.toUpperCase(), 540, 140);
+  g.font = "400 34px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,.8)"; g.fillText(`${e.course} · Chapter ${c.week}`, 540, 200);
+  g.font = "200px system-ui, sans-serif"; g.fillText("🃏", 540, 470);
+  g.fillStyle = "#ffd166"; g.font = "800 84px system-ui, sans-serif"; let y = wrap(c.card.skill, 540, 640, 900, 96);
+  g.fillStyle = "#fff"; g.font = "italic 400 44px system-ui, sans-serif"; y = wrap(`“${c.card.line}”`, 540, y + 30, 880, 58);
+  g.font = "600 46px system-ui, sans-serif"; g.fillText(D.student.name, 540, 1130);
+  g.font = "400 32px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,.75)"; g.fillText(`Episode: ${c.title} · ${D.today}`, 540, 1185);
+  g.fillText((location.host || "aiiacademy.in").replace(/^www\./, ""), 540, 1260);
+  const url = cv.toDataURL("image/png");
+  const b = sheet(`🃏 ${c.card.skill}`, `Chapter ${c.week} skill card`);
+  b.innerHTML = `<img src="${url}" alt="Skill card: ${esc(c.card.skill)}" style="width:100%;border-radius:14px"><div class="rowb" style="margin-top:12px"><button data-share>📤 Share</button><a class="btn ghost" download="skill-card-ch${c.week}.png" href="${url}">⬇️ Save image</a></div>`;
+  b.querySelector("[data-share]").onclick = () => cv.toBlob(async (blob) => {
+    const file = new File([blob], `skill-card-ch${c.week}.png`, { type: "image/png" });
+    const text = `I just unlocked "${c.card.skill}" at ${D.academy.name} 🃏`;
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text });
+      else if (navigator.share) await navigator.share({ text, url: location.origin });
+      else toast("Sharing isn't available here: save the image instead");
+    } catch {}
+  });
+}
+
+// Past self: you on day one vs now.
+function pastSelf(e) {
+  const st = D.stats, all = ordered(e), lessons = all.filter((m) => m.kind === "lesson");
+  const days = Math.max(1, Math.round((Date.parse(D.today) - Date.parse(st.since || D.today)) / 864e5) + 1);
+  const refl = e.reflections || [];
+  const firstR = refl[0], lastR = refl[refl.length - 1];
+  const ch = e.story ? chapters(e) : [];
+  const solved = ch.filter((x) => x.case.solved).length;
+  const mastered = (e.cards || []).filter((c) => c.box >= 3).length;
+  return `<div class="card past"><h2>🪞 You, then and now</h2><div class="vs"><div><small>Day 1 · ${esc(st.since || D.today)}</small><b>0</b><span>lessons</span><b>0</b><span>XP</span><b>0</b><span>cases solved</span></div><span class="arrow" aria-hidden="true">→</span>
+    <div class="now"><small>Today · day ${days}</small><b>${lessons.filter((m) => m.done).length}</b><span>lessons</span><b>${st.xp}</b><span>XP</span><b>${solved}</b><span>cases solved</span></div></div>
+    <p class="small">${mastered ? `🧠 ${plural(mastered, "question")} you now answer from memory.` : ""}${e.story ? ` ⏱ ${fmtHours(hoursSaved(e))} of work you can now do faster with AI.` : ""}</p>
+    ${firstR && lastR && firstR !== lastR ? `<div class="rfvs"><p><span class="mut">${esc(firstR.week_key)}, you wrote:</span> “${esc(firstR.learned || firstR.apply || firstR.confused)}”</p><p><span class="mut">${esc(lastR.week_key)}, you wrote:</span> “${esc(lastR.learned || lastR.apply || lastR.confused)}”</p></div>` : ""}</div>`;
+}
+function aboutForm() {
+  const a = D.student.about || {};
+  return `<form class="card" id="about"><h2>✨ Make it about me</h2><p class="small mut" style="margin-top:-6px">Ask Aii and the AI labs use this to give examples from your own life and work. Keep it general: no private or client details.</p>
+    <div class="grid g2"><div><label for="ab1">Your job, or the job you want</label><input id="ab1" name="role" maxlength="80" value="${esc(a.role)}" placeholder="e.g. accountant in a textile shop"></div>
+    <div><label for="ab2">Your town or city</label><input id="ab2" name="city" maxlength="60" value="${esc(a.city)}" placeholder="e.g. Malappuram"></div>
+    <div><label for="ab3">A business you know well</label><input id="ab3" name="business" maxlength="100" value="${esc(a.business)}" placeholder="e.g. my uncle's hardware store"></div>
+    <div><label for="ab4">Your goal</label><input id="ab4" name="goal" maxlength="120" value="${esc(a.goal)}" placeholder="e.g. a job in Dubai in 6 months"></div></div>
+    <button style="margin-top:10px">Save</button>${D.aiTutor ? ' <button type="button" class="ghost" id="abtry">Try it: explain my course with my example</button>' : ""}</form>`;
+}
+function bindAbout(view) {
+  const f = view.querySelector("#about");
+  if (!f) return;
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const about = { role: f.role.value.trim(), city: f.city.value.trim(), business: f.business.value.trim(), goal: f.goal.value.trim() };
+    try { await api("POST", "/student/settings", { about }); D.student.about = about; toast("Saved: your examples will fit your life"); } catch (x) { toast(x.message); }
+  };
+  view.querySelector("#abtry")?.addEventListener("click", () => { aiCtx = null; openAii("Make it about me: using my job, town and the business I know, explain one key idea from this week of my course with an example from my own life."); });
 }
 
 // ---------------------------------------------------------------- sign in

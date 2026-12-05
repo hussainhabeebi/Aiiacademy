@@ -556,6 +556,17 @@ pages.settings = async () => {
     <form class="card" id="lf"><h2>Learning</h2>
       <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input type="checkbox" name="mastery_gate" style="width:auto;min-height:0;margin-top:3px"${s.mastery_gate === "1" ? " checked" : ""}${canEdit() ? "" : " disabled"}>
       <span><b>Mastery learning:</b> a week's lessons open only after the student scores 80% or more in every game of the week before. Live classes, labs and checks are not affected.</span></label>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:12px"><input type="checkbox" name="chapter_drops" style="width:auto;min-height:0;margin-top:3px"${s.chapter_drops === "1" ? " checked" : ""}${canEdit() ? "" : " disabled"}>
+      <span><b>Chapter drops:</b> each week's lessons open on its day, one week after the batch's start date (week 1 on the start date), with a countdown, like a new episode. Students without a batch start date are not affected.</span></label>
+      <h3 style="margin:18px 0 4px">🎉 Festival event</h3>
+      <p class="small mut" style="margin:0 0 8px">While it runs, every point students earn is multiplied, and a banner shows on the student portal and the home page. Leave the name empty for no event.</p>
+      <div class="grid g2" style="gap:0 14px">
+        <div><label for="fe_n">Event name</label><input id="fe_n" name="festival_name" maxlength="60" placeholder="e.g. Onam Sprint" value="${esc(s.festival_name || "")}"${canEdit() ? "" : " disabled"}></div>
+        <div><label for="fe_x">Points multiplier</label><select id="fe_x" name="festival_xp"${canEdit() ? "" : " disabled"}>${["1.5", "2", "3"].map((x) => `<option${String(s.festival_xp) === x ? " selected" : ""}>${x}</option>`).join("")}</select></div>
+        <div><label for="fe_s">Starts</label><input id="fe_s" name="festival_start" type="date" value="${esc(s.festival_start || "")}"${canEdit() ? "" : " disabled"}></div>
+        <div><label for="fe_e">Ends (last day)</label><input id="fe_e" name="festival_end" type="date" value="${esc(s.festival_end || "")}"${canEdit() ? "" : " disabled"}></div>
+      </div>
+      <label for="fe_t">Message for students (optional)</label><input id="fe_t" name="festival_note" maxlength="200" placeholder="e.g. Double points all week. Finish a chapter before Thiruvonam!" value="${esc(s.festival_note || "")}"${canEdit() ? "" : " disabled"}>
       ${canEdit() ? '<button style="margin-top:12px">Save</button>' : ""}</form>
     <div class="card"><div class="spread"><h2 style="margin:0">Email login codes (Resend)</h2>${mail.configured ? pill("confirmed", "Connected") : '<span class="pill pending">Not set up</span>'}</div>
       <p class="small mut">Students and staff can sign in with a 6-digit code sent by email. These settings live in Cloudflare (Workers &amp; Pages → aiiacademy → Settings → Variables and secrets), not in the database.</p>
@@ -567,7 +578,8 @@ pages.settings = async () => {
       ${canEdit() && mail.configured ? '<button id="mt" class="ghost" style="margin-top:12px">Send test email to me</button>' : ""}</div>
     <form class="card" id="pw"><h2>My password</h2><div class="grid g3"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><button style="margin-top:12px">Change password</button></form>`);
   m.querySelector("#sf").onsubmit = guard(async (e) => { e.preventDefault(); const v = {}; f.forEach(([k]) => (v[k] = e.target[k].value)); const r = await api("PUT", "/admin/settings", v); S.settings = r.settings; toast("Settings saved"); });
-  m.querySelector("#lf").onsubmit = guard(async (e) => { e.preventDefault(); const r = await api("PUT", "/admin/settings", { mastery_gate: e.target.mastery_gate.checked ? "1" : "0" }); S.settings = r.settings; toast("Saved"); });
+  m.querySelector("#lf").onsubmit = guard(async (e) => { e.preventDefault(); const r = await api("PUT", "/admin/settings", { mastery_gate: e.target.mastery_gate.checked ? "1" : "0", chapter_drops: e.target.chapter_drops.checked ? "1" : "0",
+    festival_name: e.target.festival_name.value.trim(), festival_xp: e.target.festival_xp.value, festival_start: e.target.festival_start.value, festival_end: e.target.festival_end.value, festival_note: e.target.festival_note.value.trim() }); S.settings = r.settings; toast("Saved"); });
   const mt = m.querySelector("#mt");
   if (mt) mt.onclick = guard(async () => { mt.disabled = true; try { const r = await api("POST", "/admin/mail/test"); toast(`Test email sent to ${r.to}`); } finally { mt.disabled = false; } });
   m.querySelector("#pw").onsubmit = guard(async (e) => { e.preventDefault(); await api("POST", "/admin/password", { current: p1.value, password: p2.value }); e.target.reset(); toast("Password changed"); });

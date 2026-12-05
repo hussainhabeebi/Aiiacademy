@@ -138,14 +138,22 @@ const failAttempt = (ctx, key) => run(ctx.db, "INSERT INTO login_attempts (k,at)
 const clearAttempts = (ctx, key) => run(ctx.db, "DELETE FROM login_attempts WHERE k=?", key);
 
 // Students sign in with their email or their WhatsApp number. Numbers match on all digits,
-// or on the last 10 digits (so "+91 98470 12345", "098470 12345" and "9847012345" are the same).
+// in any format (see samePhone).
+// Same phone number in any format: "+971 50 123 4567", "050 123 4567", "00971501234567", "+91 98470 12345", "9847012345".
+// Drops the leading 0/00, then the shorter number must be the tail of the longer one, at least 9 digits.
+function samePhone(a, b) {
+  const n = (x) => String(x || "").replace(/\D/g, "").replace(/^0+/, "");
+  const x = n(a), y = n(b);
+  if (x.length < 9 || y.length < 9) return false;
+  return x.length >= y.length ? x.endsWith(y) : y.endsWith(x);
+}
 async function findStudent(db, id) {
   const v = typeof id === "string" ? id.trim() : "";
   if (v.includes("@")) return one(db, "SELECT * FROM students WHERE email=?", email(v));
   const d = v.replace(/\D/g, "");
   if (d.length < 8) throw new HttpError(400, "Enter your email or WhatsApp number");
   const rows = await all(db, "SELECT id,phone FROM students WHERE phone IS NOT NULL AND phone<>''");
-  const hit = rows.filter((r) => { const p = r.phone.replace(/\D/g, ""); return p === d || (d.length >= 10 && p.length >= 10 && p.slice(-10) === d.slice(-10)); });
+  const hit = rows.filter((r) => samePhone(r.phone, v));
   return hit.length === 1 ? one(db, "SELECT * FROM students WHERE id=?", hit[0].id) : null;
 }
 const LINK_DAYS = 7;
@@ -812,6 +820,42 @@ route("POST", "/api/student/otp/verify", {}, async (ctx) => {
   const token = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
   return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, token, STUDENT_TTL) });
 });
+// Self sign-up: name, email, WhatsApp number and a password the student picks. The login works at once;
+// courses still open only when an enrolment is confirmed (pending ones show the preview).
+// Someone who enrolled on the website (account without a password) can claim it with the same email and number.
+route("POST", "/api/student/signup", {}, async (ctx) => {
+  const b = ctx.body;
+  await throttle(ctx, `signup|${ctx.ip}`, 6, "Too many sign-ups from this connection. Try again in 15 minutes.");
+  const name = str(b.name, { required: true, max: 120, name: "name" });
+  const mail = email(b.email);
+  const phone = str(b.phone, { required: true, max: 40, name: "WhatsApp number" });
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 8) throw new HttpError(400, "Enter your WhatsApp number with the country code, e.g. +91 98470 12345");
+  const pw = typeof b.password === "string" ? b.password.trim() : "";
+  if (pw.length < 6) throw new HttpError(400, "Choose a password of at least 6 characters");
+  if (pw.length > 200) throw new HttpError(400, "password is too long");
+  await failAttempt(ctx, `signup|${ctx.ip}`);
+  const other = await findStudent(ctx.db, phone).catch(() => null);
+  if (other && other.email.toLowerCase() !== mail) throw new HttpError(409, "This WhatsApp number is already on another account. Sign in with it, or message us on WhatsApp.");
+  let st = await one(ctx.db, "SELECT * FROM students WHERE email=?", mail);
+  if (st) {
+    if (st.pass_hash) throw new HttpError(409, "You already have an account. Sign in instead (use \"Forgot password\" if you need to).");
+    if (st.status === "suspended" || st.status === "completed") throw new HttpError(403, "Your access is not active. Please contact the academy.");
+    if (st.phone && !samePhone(st.phone, phone)) throw new HttpError(409, "Use the same WhatsApp number you enrolled with, or message us on WhatsApp.");
+    await run(ctx.db, "UPDATE students SET pass_hash=?, status='active', phone=COALESCE(NULLIF(phone,''),?) WHERE id=?", await hashPassword(pw), phone, st.id);
+    await audit(ctx, "student.signup_claimed", mail);
+  } else {
+    const country = digits.startsWith("971") || digits.startsWith("00971") ? "UAE" : "India";
+    const r = await run(ctx.db, "INSERT INTO students (name,email,phone,country,status,pass_hash,created_at) VALUES (?,?,?,?,'active',?,?)",
+      name, mail, phone, country, await hashPassword(pw), now());
+    st = { id: r.meta.last_row_id };
+    await audit(ctx, "student.signup", mail);
+  }
+  await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), st.id);
+  const t = await newSession(ctx.db, "student", st.id, STUDENT_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, t, STUDENT_TTL) });
+});
+
 // One-tap login link (sent by the team on WhatsApp). Single use, valid for LINK_DAYS days.
 // The token sits after "#" in the link, so link previews never send it to the server.
 route("POST", "/api/student/link", {}, async (ctx) => {

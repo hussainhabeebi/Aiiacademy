@@ -969,9 +969,11 @@ async function login(mode, pre) {
     <p class="small" id="msg" role="status"></p>
     <button id="go" style="width:100%;justify-content:center">${pw ? "Sign in" : "Get a login code"}</button>
     ${MAIL_OK ? `<button type="button" class="ghost" id="sw" style="width:100%;justify-content:center;margin-top:10px">${pw ? "Forgot password? Get a login code by email" : "Use my password instead"}</button>` : ""}
-    <p class="small mut" style="margin:16px 0 0;text-align:center">Got a login link from us on WhatsApp? Just tap it.<br>Stuck? <a href="${wa}" target="_blank" rel="noopener">Message us on WhatsApp</a> · New here? <a href="/#checkout">Enrol</a></p></form></div>`;
+    <div class="newacct"><span class="mut small">New to Aii Academy?</span><button type="button" class="ghost" id="su" style="width:100%;justify-content:center">Create an account</button></div>
+    <p class="small mut" style="margin:14px 0 0;text-align:center">Stuck? <a href="${wa}" target="_blank" rel="noopener">Message us on WhatsApp</a></p></form></div>`;
   const say = (t, bad) => { msg.style.color = bad ? "var(--bad)" : "var(--ok)"; msg.textContent = t; };
   const keep = () => localStorage.setItem("aii-login-id", e.value.trim());
+  document.getElementById("su").onclick = () => signup({ email: e.value.includes("@") ? e.value.trim() : "", phone: e.value.includes("@") ? "" : e.value.trim() });
   if (pw) document.getElementById("eye").onclick = () => { const show = p.type === "password"; p.type = show ? "text" : "password"; eye.textContent = show ? "Hide" : "Show"; p.focus(); };
   if (MAIL_OK) document.getElementById("sw").onclick = () => { const m = pw ? "code" : "password"; localStorage.setItem("aii-login-mode", m); login(m, e.value.trim()); };
   (pre && pw ? p : e).focus();
@@ -996,6 +998,37 @@ async function login(mode, pre) {
   if (!pw) document.getElementById("c").oninput = () => { if (sent && !go.disabled && /^\d{6}$/.test(c.value.trim())) document.getElementById("f").requestSubmit(); };
 }
 
+// Create an account: four fields, then straight into the portal.
+function signup(pre = {}) {
+  D = null;
+  const wa = "https://wa.me/919292004435?text=" + encodeURIComponent("Hi, I need help creating my Aii Academy student account.");
+  app.innerHTML = `<div class="auth"><form class="card" id="f" novalidate><h1>Create your account</h1><p class="mut small">Takes 30 seconds. If you enrolled on our website, use the same email and WhatsApp number.</p>
+    <label for="n">Your name</label><input id="n" required autocomplete="name" value="${esc(pre.name || "")}">
+    <label for="e">Email</label><input id="e" type="email" required autocomplete="email" autocapitalize="off" spellcheck="false" value="${esc(pre.email || "")}">
+    <label for="w">WhatsApp number</label><input id="w" type="tel" required autocomplete="tel" placeholder="+91 98470 12345 or +971 50 123 4567" value="${esc(pre.phone || "")}">
+    <label for="p">Choose a password</label><div class="pwrow"><input id="p" type="password" required minlength="6" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="At least 6 characters"><button type="button" class="ghost" id="eye" aria-label="Show password">Show</button></div>
+    <p class="small" id="msg" role="status"></p>
+    <button id="go" style="width:100%;justify-content:center">Create account</button>
+    <p class="small mut" style="margin:14px 0 0;text-align:center">Already have an account? <a href="#" id="si">Sign in</a><br>Stuck? <a href="${wa}" target="_blank" rel="noopener">Message us on WhatsApp</a></p></form></div>`;
+  const q = (id) => document.getElementById(id);
+  const say = (t, bad) => { q("msg").style.color = bad ? "var(--bad)" : "var(--ok)"; q("msg").textContent = t; };
+  q("eye").onclick = () => { const show = q("p").type === "password"; q("p").type = show ? "text" : "password"; q("eye").textContent = show ? "Hide" : "Show"; };
+  q("si").onclick = (ev) => { ev.preventDefault(); login("password", q("e").value.trim() || q("w").value.trim()); };
+  (pre.email ? (pre.phone ? q("n") : q("w")) : q("n")).focus();
+  q("f").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const v = { name: q("n").value.trim(), email: q("e").value.trim(), phone: q("w").value.trim(), password: q("p").value };
+    if (!v.name) { say("Enter your name.", true); return q("n").focus(); }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) { say("Enter a valid email.", true); return q("e").focus(); }
+    if (v.phone.replace(/\D/g, "").length < 8) { say("Enter your WhatsApp number with the country code.", true); return q("w").focus(); }
+    if (v.password.trim().length < 6) { say("Choose a password of at least 6 characters.", true); return q("p").focus(); }
+    q("go").disabled = true;
+    try { await api("POST", "/student/signup", v); localStorage.setItem("aii-login-id", v.email); return home(); }
+    catch (x) { say(x.message, true); }
+    q("go").disabled = false;
+  };
+}
+
 // Tapped a login link: #login=<token>
 async function linkLogin() {
   const m = location.hash.match(/^#login=([A-Za-z0-9_-]+)/);
@@ -1018,5 +1051,9 @@ async function home() {
   }
   render();
 }
-linkLogin().then((r) => { if (r !== "shown") home(); });
+{
+  const u = new URLSearchParams(location.search);
+  if (u.has("signup")) { history.replaceState(null, "", location.pathname); signup({ name: u.get("name") || "", email: u.get("email") || "", phone: u.get("wa") || "" }); }
+  else linkLogin().then((r) => { if (r !== "shown") home(); });
+}
 })();

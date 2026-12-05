@@ -43,7 +43,7 @@ $("cp-go").onclick=()=>{const v=$("f-cp").value.trim().toUpperCase();if(v=="LAUN
 const WA="919292004435",wa=t=>"https://wa.me/"+WA+"?text="+encodeURIComponent(t);
 $("pay").addEventListener("submit",e=>{e.preventDefault();sum();const v=id=>$(id).value.trim(),nm=v("f-name").split(/\s+/)[0],ref="AIA-"+Date.now().toString().slice(-8);
 const msg=["New enrolment · Aii Academy","Reference: "+ref,"Name: "+v("f-name"),"WhatsApp: "+v("f-wa"),"Email: "+v("f-mail"),"Course: "+last.course,"Country: "+(region=="in"?"India":"UAE"),disc?"Coupon: LAUNCH20 (20% off)":"",v("f-tax")?(region=="in"?"GSTIN: ":"TRN: ")+v("f-tax"):"","Amount payable: "+last.amt+" (incl. "+P[region].taxL+")",v("f-note")?"Note: "+v("f-note"):""].filter(Boolean).join("\n");
-const link=wa(msg);$("r-wa").href=link;
+const link=wa(msg);$("r-wa").href=link;$("r-su").href="/student/?signup=1&"+new URLSearchParams({name:v("f-name"),email:v("f-mail"),wa:v("f-wa")});
 // Also save the enrolment to the admin console, so it isn't lost if WhatsApp isn't sent. Ignored when the API isn't available.
 try{fetch("/api/public/enrol",{method:"POST",keepalive:true,headers:{"content-type":"application/json","x-requested-with":"aii"},body:JSON.stringify({ref,name:v("f-name"),email:v("f-mail"),phone:v("f-wa"),region,tax_id:v("f-tax"),course_code:$("f-course").value,course_label:last.course,plan:last.plan,term_number:1,amount:last.total,coupon:disc?"LAUNCH20":"",note:v("f-note")})}).catch(()=>{})}catch(_){}$("r-h").textContent=(nm?"Thank you, "+nm+". ":"Thank you. ")+"One last step: send your enrolment on WhatsApp.";$("r-id").textContent=ref;$("r-c").textContent=last.course;$("r-a").textContent=last.amt;location.hash="enrolled";scrollTo(0,0);window.open(link,"_blank","noopener")});
 // mentor chat

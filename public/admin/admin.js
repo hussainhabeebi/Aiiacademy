@@ -290,6 +290,10 @@ pages.student = async (q, id) => {
           ${s.status === "active" ? '<button class="danger" data-status="suspended">Suspend</button><button class="ghost" data-status="completed">Mark completed</button>' : ""}
           ${(s.status === "suspended" || s.status === "completed") && s.has_password ? '<button class="ghost" data-status="active">Reactivate</button>' : ""}
         </div>` : ""}</div>
+      <div class="card"><h2>Public work history</h2>
+        <p class="small mut">${s.profile_on ? (s.profile_hidden ? "The student made it public, but staff have hidden it." : "Public: listed on Aii candidates.") : "Private. The student can make it public from their Profile tab."}</p>
+        <div class="row">${s.profile_slug && s.profile_on && !s.profile_hidden ? `<a class="btn ghost" href="/candidates/?id=${esc(s.profile_slug)}" target="_blank" rel="noopener">View public page</a>` : ""}
+        ${canEdit() && s.profile_on ? `<button class="${s.profile_hidden ? "" : "danger"}" id="pubhide">${s.profile_hidden ? "Show it again" : "Hide it"}</button>` : ""}</div></div>
     </div>
     <div class="spread"><h2>Enrolments</h2>${canEdit() ? '<button id="addEnrol" class="ghost">Add enrolment</button>' : ""}</div>
     <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>Ref</th><th>Course</th><th>Batch</th><th class="right">Payable</th><th class="right">Paid</th><th>Fee</th><th>Status</th><th></th></tr></thead><tbody>
@@ -302,6 +306,7 @@ pages.student = async (q, id) => {
     </tbody></table></div>`);
   if (!canEdit()) return;
   m.querySelector("#edit").onclick = () => studentForm(s);
+  if (m.querySelector("#pubhide")) m.querySelector("#pubhide").onclick = guard(async () => { await api("POST", `/admin/students/${s.id}/profile`, { hidden: !s.profile_hidden }); toast(s.profile_hidden ? "Profile shown" : "Profile hidden"); route(); });
   m.querySelector("#addEnrol").onclick = () => enrolForm({}, s.id, lk);
   m.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => enrolForm(d.enrolments[b.dataset.edit], s.id, lk)));
   m.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => paymentForm(d.enrolments[b.dataset.pay])));

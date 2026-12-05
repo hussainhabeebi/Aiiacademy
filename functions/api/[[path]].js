@@ -579,7 +579,7 @@ route("POST", "/api/admin/students", ADMIN_ONLY, async (ctx) => {
   return json({ id: r.meta.last_row_id });
 });
 route("GET", "/api/admin/students/:id", ANY_STAFF, async (ctx) => {
-  const student = await one(ctx.db, "SELECT id,name,email,phone,country,tax_id,status,notes,created_at,approved_at,last_login, pass_hash IS NOT NULL AS has_password FROM students WHERE id=?", ctx.params.id);
+  const student = await one(ctx.db, "SELECT id,name,email,phone,country,tax_id,status,notes,created_at,approved_at,last_login, pass_hash IS NOT NULL AS has_password, profile_on, profile_hidden, profile_slug FROM students WHERE id=?", ctx.params.id);
   if (!student) throw new HttpError(404, "Student not found");
   const enrolments = await all(ctx.db, `SELECT e.*, COALESCE(c.title,e.course_label) AS course, b.name AS batch,
       COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) AS paid
@@ -1288,6 +1288,95 @@ route("GET", "/api/public/top", {}, async (ctx) => {
   const short = (n) => { const p = String(n).trim().split(/\s+/); return p[0] + (p.length > 1 ? ` ${p[p.length - 1][0].toUpperCase()}.` : ""); };
   const s = await getSettings(ctx.db);
   return json({ top: rows.map((r, i) => ({ rank: i + 1, name: short(r.name), course: r.course || "", xp: r.xp })), festival: festivalOf(s, today()) }, 200, { "cache-control": "public, max-age=300" });
+});
+
+// ================================================================ Verified work history: a student's public profile
+// Off by default. A student switches it on from their Profile tab and gets a link to share. It shows only what the
+// academy itself verified: paid tasks a coach checked and a business accepted (with the business's rating and
+// review, never its name), and course progress recorded in the portal. No contact details: employers ask the academy.
+const parseJSON = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
+const PROFILE_VISIBLE = "s.profile_on=1 AND s.profile_hidden=0 AND s.status IN ('active','completed') AND s.profile_slug IS NOT NULL";
+async function trainingOf(db, sid) {
+  const rows = await all(db, `SELECT c.id, c.code, c.title, m.title AS lesson, (p.module_key IS NOT NULL) AS done,
+      (SELECT MAX(e.status='completed') FROM enrolments e WHERE e.student_id=? AND e.course_id=c.id) AS completed
+    FROM courses c JOIN terms t ON t.course_id=c.id JOIN modules m ON m.term_id=t.id
+    LEFT JOIN progress p ON p.student_id=? AND p.course_id=c.id AND p.module_key=m.title
+    WHERE c.id IN (SELECT course_id FROM enrolments WHERE student_id=? AND status!='cancelled') AND m.status='published' AND m.kind='lesson'
+    ORDER BY c.sort, c.id, t.number, m.sort, m.id`, sid, sid, sid);
+  const courses = new Map();
+  for (const r of rows) {
+    const c = courses.get(r.id) || { code: r.code, course: r.title, completed: !!r.completed, lessons: 0, lessonsDone: 0, weeks: new Map() };
+    c.lessons++; if (r.done) c.lessonsDone++;
+    const w = /^Week (\d+) ·/.exec(r.lesson);
+    if (w) { const k = +w[1]; const x = c.weeks.get(k) || { n: 0, d: 0 }; x.n++; if (r.done) x.d++; c.weeks.set(k, x); }
+    courses.set(r.id, c);
+  }
+  return [...courses.values()].map((c) => {
+    const done = [...c.weeks].filter(([, x]) => x.d >= x.n).map(([k]) => k);
+    return { course: c.course, completed: c.completed, lessons: c.lessons, lessonsDone: c.lessonsDone, weeks: c.weeks.size, weeksDone: done.length,
+      skills: TASK_TEMPLATES.filter((t) => t.course === c.code && done.includes(t.week)).map((t) => ({ icon: t.icon, title: t.title })) };
+  }).filter((c) => c.lessonsDone > 0);
+}
+async function workOf(db, sid) {
+  const rows = await all(db, `SELECT t.id, t.template, t.rating, t.review, t.done_at, b.city FROM tasks t JOIN businesses b ON b.id=t.business_id
+    WHERE t.student_id=? AND t.status='done' ORDER BY t.done_at DESC, t.id DESC`, sid);
+  return rows.map((t) => { const tpl = TEMPLATE.get(t.template) || {};
+    return { ref: "AT-" + String(t.id).padStart(5, "0"), icon: tpl.icon || "📌", title: tpl.title || "Paid task", skill: tpl.course ? `${COURSE_NAMES[tpl.course]} · week ${tpl.week}` : "",
+      city: t.city || "", done: (t.done_at || "").slice(0, 10), rating: t.rating || null, review: t.review || "" }; });
+}
+async function profileOf(db, s) {
+  const p = parseJSON(s.profile, {});
+  const [work, training] = await Promise.all([workOf(db, s.id), trainingOf(db, s.id)]);
+  const rated = work.filter((w) => w.rating);
+  return { slug: s.profile_slug, name: s.name, headline: p.headline || "", city: p.city || "", since: (s.created_at || "").slice(0, 10),
+    rating: rated.length ? Math.round((rated.reduce((a, w) => a + w.rating, 0) / rated.length) * 10) / 10 : null, ratings: rated.length, work, training };
+}
+const profileCard = (p) => ({ slug: p.slug, name: p.name, headline: p.headline, city: p.city, tasks: p.work.length, rating: p.rating, ratings: p.ratings,
+  courses: p.training.map((c) => c.course), weeksDone: p.training.reduce((a, c) => a + c.weeksDone, 0), skills: p.training.reduce((a, c) => a + c.skills.length, 0),
+  latest: p.work[0] ? { icon: p.work[0].icon, title: p.work[0].title } : null });
+
+route("GET", "/api/student/profile", { student: true }, async (ctx) => {
+  const s = await one(ctx.db, "SELECT id,name,created_at,profile_on,profile_hidden,profile_slug,profile,about FROM students WHERE id=?", ctx.student.id);
+  const p = parseJSON(s.profile, {});
+  if (!p.city) p.city = parseJSON(s.about, {}).city || "";
+  return json({ on: !!s.profile_on, hidden: !!s.profile_hidden, slug: s.profile_slug || "", headline: p.headline || "", city: p.city || "", view: await profileOf(ctx.db, { ...s, profile: JSON.stringify(p) }) });
+});
+route("POST", "/api/student/profile", { student: true }, async (ctx) => {
+  const on = !!ctx.body.on;
+  const p = { headline: str(ctx.body.headline, { max: 140, name: "headline" }), city: str(ctx.body.city, { max: 60, name: "city" }) };
+  const s = await one(ctx.db, "SELECT profile_slug FROM students WHERE id=?", ctx.student.id);
+  let slug = s && s.profile_slug;
+  if (on && !slug) slug = randomToken(5);
+  await run(ctx.db, "UPDATE students SET profile_on=?, profile=?, profile_slug=? WHERE id=?", on ? 1 : 0, JSON.stringify(p), slug || null, ctx.student.id);
+  return json({ ok: true, on, slug: slug || "" });
+});
+
+// Everyone who switched their profile on and has something verified to show. Most verified work first.
+route("GET", "/api/public/candidates", {}, async (ctx) => {
+  const rows = await all(ctx.db, `SELECT s.id,s.name,s.created_at,s.profile_slug,s.profile,
+      (SELECT COUNT(*) FROM tasks t WHERE t.student_id=s.id AND t.status='done') AS tasks,
+      (SELECT COUNT(*) FROM progress p WHERE p.student_id=s.id) AS done
+    FROM students s WHERE ${PROFILE_VISIBLE} ORDER BY tasks DESC, done DESC, s.id LIMIT 60`);
+  const cards = [];
+  for (const r of rows) { const p = await profileOf(ctx.db, r); if (p.work.length || p.training.length) cards.push(profileCard(p)); }
+  const s = await getSettings(ctx.db);
+  return json({ candidates: cards, academy: { name: s.academy_name, whatsapp: s.whatsapp } }, 200, { "cache-control": "public, max-age=300" });
+});
+route("GET", "/api/public/candidate", {}, async (ctx) => {
+  const slug = String(ctx.url.searchParams.get("id") || "");
+  if (!/^[0-9a-f]{10}$/.test(slug)) throw new HttpError(404, "Profile not found");
+  const s = await one(ctx.db, `SELECT s.id,s.name,s.created_at,s.profile_slug,s.profile FROM students s WHERE s.profile_slug=? AND ${PROFILE_VISIBLE}`, slug);
+  if (!s) throw new HttpError(404, "This profile isn't public right now.");
+  const st = await getSettings(ctx.db);
+  return json({ profile: await profileOf(ctx.db, s), academy: { name: st.academy_name, whatsapp: st.whatsapp } }, 200, { "cache-control": "public, max-age=120" });
+});
+// Staff can take a profile down (and put it back). The student's own switch stays as they set it.
+route("POST", "/api/admin/students/:id/profile", ADMIN_ONLY, async (ctx) => {
+  const hidden = ctx.body.hidden ? 1 : 0;
+  const r = await run(ctx.db, "UPDATE students SET profile_hidden=? WHERE id=?", hidden, ctx.params.id);
+  if (!r.meta.changes) throw new HttpError(404, "Student not found");
+  await audit(ctx, hidden ? "profile.hide" : "profile.show", `student #${ctx.params.id}`);
+  return json({ ok: true });
 });
 
 // ================================================================ Aii Tasks: part-time paid tasks (India only)

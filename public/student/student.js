@@ -409,6 +409,34 @@ function badges() {
     ["🧭", "Explorer", "Finish 3 field missions", D.enrolments.some((e) => e.story && e.story.weeks.filter((w) => w.mission.done).length >= 3)],
   ];
 }
+// The student's public, verified work history (off until they switch it on). Shown on /candidates/.
+async function publicProfileCard(box) {
+  let P;
+  try { P = await api("GET", "/student/profile"); } catch (x) { box.innerHTML = `<p class="small mut">${esc(x.message)}</p>`; return; }
+  const v = P.view, url = P.slug ? `${location.origin}/candidates/?id=${P.slug}` : "";
+  const weeks = v.training.reduce((a, c) => a + c.weeksDone, 0), skills = v.training.reduce((a, c) => a + c.skills.length, 0);
+  const msg = `My verified work history at Aii Academy: ${url}`;
+  box.innerHTML = `<p class="eyebrow">🛡️ Verified work history</p><h2 style="margin:0 0 4px">Your public profile</h2>
+    <p class="small mut">Not a certificate: a page employers can trust. It shows only what the academy verified: paid tasks a coach checked and a business accepted (with their rating), and your course progress. Your phone and email are never shown; employers contact the academy.</p>
+    <div class="stats"><div><b>${v.work.length}</b><span>paid tasks</span></div><div><b>${v.rating ? `★ ${v.rating}` : "—"}</b><span>business rating</span></div><div><b>${weeks}</b><span>weeks finished</span></div><div><b>${skills}</b><span>job skills proven</span></div></div>
+    <form id="pubf"><label class="tog"><input type="checkbox" id="pub_on"${P.on ? " checked" : ""}> <span>Make it public and list me on the Aii candidates page (shows my full name)</span></label>
+      <div class="grid g2"><div><label for="pub_h">One line about you</label><input id="pub_h" maxlength="140" value="${esc(P.headline)}" placeholder="e.g. Accounts assistant · Tally and GST · open to part-time work"></div>
+      <div><label for="pub_c">Town or city</label><input id="pub_c" maxlength="60" value="${esc(P.city)}" placeholder="e.g. Malappuram"></div></div>
+      <button style="margin-top:10px">Save</button></form>
+    ${P.on && P.hidden ? '<p class="small" style="color:var(--bad)">The academy has paused your public profile. Message us if you think this is a mistake.</p>' : ""}
+    ${P.on && url && !P.hidden ? `<div class="rowb"><a class="btn ghost sm" href="${url}" target="_blank" rel="noopener">View my public page</a><button class="ghost sm" id="pub_copy">Copy link</button><a class="btn ghost sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a></div>` : ""}
+    ${!v.work.length && hasTasks() ? '<p class="small mut" style="margin:10px 0 0">Your first accepted paid task (Tasks tab) adds the strongest line to this page.</p>' : ""}`;
+  box.querySelector("#pubf").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const on = box.querySelector("#pub_on").checked;
+    try {
+      await api("POST", "/student/profile", { on, headline: box.querySelector("#pub_h").value.trim(), city: box.querySelector("#pub_c").value.trim() });
+      toast(on ? "Your profile is public" : "Saved. Your profile is private."); publicProfileCard(box);
+    } catch (x) { toast(x.message); }
+  };
+  const cp = box.querySelector("#pub_copy");
+  if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { prompt("Copy your link", url); } };
+}
 function renderMe(view) {
   const st = D.stats, lv = level(st.xp);
   const e = D.enrolments[0];
@@ -426,6 +454,7 @@ function renderMe(view) {
   const refl = D.enrolments.flatMap((x) => x.reflections || []);
   view.innerHTML = `<div class="card"><h2>${esc(D.student.name)}</h2><p class="small mut" style="margin-top:-6px">${esc(D.student.email)}</p>
       <div class="stats"><div><b>${st.xp}</b><span>XP</span></div><div><b>🔥 ${st.streak}</b><span>day streak · best ${st.best}</span></div><div><b>${lessons.filter((m) => m.done).length}/${lessons.length}</b><span>lessons</span></div><div><b>${lv.n}</b><span>${esc(lv.name)}</span></div></div></div>
+    <section class="card" id="pubp"><p class="eyebrow">🛡️ Verified work history</p><p class="small mut">Loading…</p></section>
     ${e ? pastSelf(e) : ""}${aboutForm()}
     <div class="card"><h2>Badges</h2><div class="badges">${bs.map(([i, n, how, got]) => `<div class="bd${got ? " got" : ""}" title="${esc(how)}"><span>${i}</span><b>${esc(n)}</b><small>${esc(how)}</small></div>`).join("")}</div></div>
     ${skills ? `<div class="card"><h2>Skill map</h2><p class="small mut" style="margin-top:-6px">Mastery grows when you answer a lesson's questions right again on later days. ⚠️ marks a blind spot: answered wrong while sure. Ask Aii and the AI labs use this map to pitch tasks at your level.</p>${skills}</div>` : ""}
@@ -437,6 +466,7 @@ function renderMe(view) {
     <div class="card"><h2>Leaderboard</h2><label class="tog"><input type="checkbox" id="lbt"${D.student.leaderboard ? " checked" : ""}> <span>Show me on my batch's weekly leaderboard (first name and initial only)</span></label></div>
     <form class="card" id="pw"><h2>Change password</h2><div class="grid g2"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+ characters)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><p class="small" id="pmsg" role="status"></p><button>Change password</button></form>`;
   bindAbout(view);
+  publicProfileCard(view.querySelector("#pubp"));
   view.querySelector("#lbt").onchange = async (ev) => {
     try { await api("POST", "/student/settings", { leaderboard: ev.target.checked }); D.student.leaderboard = ev.target.checked; toast(ev.target.checked ? "You're on the leaderboard" : "Removed from the leaderboard"); }
     catch (x) { toast(x.message); ev.target.checked = !ev.target.checked; }
@@ -1267,7 +1297,7 @@ async function renderTasks(view) {
       ${t.eligible ? '<button data-take>Take this task</button>' : `<p class="small mut">🔒 ${esc(t.why)}</p>`}</section>`; };
   view.innerHTML = `<section class="card earn"><div class="spread"><div><p class="eyebrow">💼 Aii Tasks · paid work</p><h2 style="margin:0">${inr(T.earned)} earned</h2><p class="small mut">${inr(T.paid)} paid out so far</p></div></div>
       <form id="upi" class="rowb"><label class="small" for="upiin"><b>Your UPI ID for payouts</b></label><input id="upiin" value="${esc(T.upi)}" placeholder="name@okbank" maxlength="60" style="flex:1;min-width:180px"><button class="ghost sm">Save</button></form>
-      <p class="small mut" style="margin:8px 0 0">Real tasks from businesses. Take one that matches what you've learned, upload your work, and a coach checks it before the business sees it. You're paid after the business accepts it. Keep their files private: don't share or reuse them.</p></section>
+      <p class="small" style="margin:8px 0 0">🛡️ Every accepted task goes on your <a href="#me">verified work history</a>: a public page employers can trust, if you switch it on.</p><p class="small mut" style="margin:8px 0 0">Real tasks from businesses. Take one that matches what you've learned, upload your work, and a coach checks it before the business sees it. You're paid after the business accepts it. Keep their files private: don't share or reuse them.</p></section>
     ${active.length ? `<h2>My tasks</h2>${active.map(mineCard).join("")}` : ""}
     <h2>Open tasks${ready.length ? ` · ${ready.length} for you` : ""}</h2>
     ${ready.map(openCard).join("") || `<div class="card"><p class="small mut">${T.open.length ? "No open task matches your finished weeks yet. Keep going: each finished week unlocks more kinds of task." : "No open tasks right now. New ones appear here when businesses post them."}</p></div>`}

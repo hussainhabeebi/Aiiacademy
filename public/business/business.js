@@ -130,6 +130,7 @@ function acceptDialog(t) {
   dlg.innerHTML = `<form method="dialog"><h2>Accept "${esc(t.title)}"</h2><p class="small mut">Accepting closes the task. We'll send your invoice for ${inr(t.price)} if you haven't paid yet.</p>
     <p><b>How was the work?</b></p><div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-r="${n}" aria-label="${n} star${n > 1 ? "s" : ""}">★</button>`).join("")}</div>
     <label for="d_r">A short review (optional)</label><textarea id="d_r" rows="3" maxlength="1000" placeholder="What was good? What could be better?"></textarea>
+    <p class="small mut">Your rating and review can appear on the student's verified work history, with your town but never your business name.</p>
     <p class="small" id="d_e" style="color:var(--bad)"></p><div class="actions"><button type="button" class="ghost" id="d_c">Not yet</button><button>Accept work</button></div></form>`;
   dlg.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { rating = +b.dataset.r; dlg.querySelectorAll("[data-r]").forEach((x) => x.classList.toggle("on", +x.dataset.r <= rating)); }));
   dlg.querySelector("#d_c").onclick = () => dlg.close();

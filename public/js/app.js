@@ -173,5 +173,11 @@ if(r.festival){const f=$("festbar");f.textContent=`🎉 ${r.festival.name}: ${r.
 fetch("/api/public/task-templates").then(x=>x.ok?x.json():null).then(r=>{if(!r)return;const E=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 $("tchips").innerHTML=r.templates.map(t=>`<span>${t.icon} ${E(t.title)}</span>`).join("")}).catch(()=>{});
 
+// Aii candidates: students who made their verified work history public (from the API). The band explains it until there are some.
+fetch("/api/public/candidates").then(x=>x.ok?x.json():null).then(r=>{if(!r||!r.candidates.length)return;const E=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ini=n=>String(n).trim().split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase(),pl=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
+$("cands").innerHTML=r.candidates.slice(0,3).map(c=>`<a class="card cand in" href="/candidates/?id=${E(c.slug)}"><div class="cr"><span class="av">${E(ini(c.name))}</span><div><h3>${E(c.name)}</h3><span class="small mut">${E(c.headline||c.courses.join(" · "))}${c.city?" · "+E(c.city):""}</span></div></div>
+<div class="vl"><span class="cv-ok">✔ ${pl(c.tasks,"verified paid task")}</span>${c.rating?`<span class="cv-st">★ ${c.rating}</span><span>from ${pl(c.ratings,"business")}</span>`:""}</div><div class="vl" style="margin-top:6px"><span>📚 ${pl(c.weeksDone,"week")} finished</span>${c.skills?`<span>🧩 ${pl(c.skills,"skill")} proven</span>`:""}</div></a>`).join("")}).catch(()=>{});
+
 rows();opts();go();
 }

@@ -350,6 +350,10 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 .tsplit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.tsplit .card{padding:28px}.tsplit .e{font-size:30px;display:block;margin-bottom:10px}.tsplit h3{font-size:22px;margin:0 0 8px}
 .tsplit .tsteps{margin:16px 0}.tsplit .ctas{margin-top:18px}
 .tperks{list-style:none;padding:0;margin:16px 0;display:grid;gap:8px}.tperks li{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.cands{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.cands .cempty{grid-column:1/-1;display:flex;gap:18px;align-items:flex-start}.cands .cempty .e{font-size:34px}
+.cand{display:block;text-decoration:none;color:var(--ink)}.cand:hover{border-color:var(--line2)}.cand .cr{display:flex;gap:12px;align-items:center}.cand .av{width:46px;height:46px;flex:none;border-radius:50%;display:grid;place-items:center;font:700 18px "Outfit",sans-serif;background:linear-gradient(135deg,#7c3aed,#db2777)}
+.cand h3{margin:0;font-size:18px}.cand .vl{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:14px;color:var(--mut);margin-top:12px}.cand .cv-ok{color:#4ade80;font-weight:600}.cand .cv-st{color:#fbbf24}
+@media (max-width:900px){.cands{grid-template-columns:1fr}}
 .tchips{display:flex;flex-wrap:wrap;gap:8px}.tchips span{border:1px solid var(--line2);border-radius:999px;padding:6px 12px;font-size:14px;color:var(--mut);background:rgba(255,255,255,.03)}
 @media (max-width:900px){.tsplit{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -478,6 +482,12 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 </div>
 <p class="small mut rv" style="margin:18px 0 8px">Kinds of task businesses can post:</p>
 <div class="tchips rv" id="tchips"></div>
+</div></div>
+
+<div class="band" id="candband" style="padding-top:0"><div class="wrap">
+<div class="head"><div><p class="eyebrow rv">Aii candidates</p><h2 class="rv d1">A verified work history,<br><span class="grad">not just a certificate.</span></h2></div><p class="rv d2">Our students build a public record of real paid work: every task checked by an Aii Academy coach and accepted by the business that paid for it, with the business's own rating. Hire for work done.</p></div>
+<div class="cands" id="cands"><div class="card cempty rv"><span class="e">🛡️</span><div><h3>What employers see</h3><ul class="tperks"><li>✔ Paid tasks delivered, each with a reference number we confirm</li><li>⭐ Ratings and comments from the businesses, in their words</li><li>📚 Course weeks finished and job skills proven, straight from our portal</li><li>🔒 No phone or email shown: you ask us, we introduce you</li></ul></div></div></div>
+<div class="ctas rv" style="margin-top:18px"><a class="btn glow" href="/candidates/">See Aii candidates</a><a class="btn ghost" href="/business/">Try one: post a paid task</a></div>
 </div></div>
 
 <div class="band" style="padding-top:0"><div class="wrap">

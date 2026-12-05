@@ -531,9 +531,9 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <!-- CHECKOUT -->
 <section class="view" id="v-checkout">
 <div class="ph"><div class="wrap"><p class="eyebrow">Enrol</p><h1>Claim your <span class="grad">seat</span></h1>
-<p class="lead">Choose your course and plan, see the full amount, and send your details to us on WhatsApp. No payment is taken online: our team confirms your seat and collects the fee.</p></div></div>
+<p class="lead">Choose your course and plan, see the full amount and submit your details. No payment is taken online: our team contacts you to confirm your seat and collect the fee.</p></div></div>
 <div class="band tight"><div class="wrap">
-<div class="stepper"><span>1 · Choose plan</span><span>2 · Your details</span><span>3 · Send on WhatsApp</span></div>
+<div class="stepper"><span>1 · Choose plan</span><span>2 · Your details</span><span>3 · Submit</span></div>
 <form class="co" id="pay">
 <div class="card" style="padding:26px">
 <h3>1. Course and plan</h3>
@@ -545,7 +545,7 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <div class="two"><div><label for="f-mail">Email</label><input id="f-mail" type="email" autocomplete="email" required></div><div><label for="f-tax" id="f-tax-l">GSTIN (optional, for business invoice)</label><input id="f-tax"></div></div>
 <label for="f-note">Anything we should know? (optional)</label><textarea id="f-note" rows="3" placeholder="Preferred batch timing, questions about the course"></textarea>
 <h3 style="margin-top:26px">3. How payment works</h3>
-<ol style="margin:0;padding-left:20px;color:#d6d0e6"><li>Submit this form. WhatsApp opens with your enrolment filled in; press send. Nothing is charged here.</li><li>Our team replies on WhatsApp within one working day to confirm your seat and share how to pay.</li><li>Once the fee is received, you get your app login, invoice and batch details.</li></ol>
+<ol style="margin:0;padding-left:20px;color:#d6d0e6"><li>Submit this form. Nothing is charged here.</li><li>Our team contacts you within one working day to confirm your seat and share how to pay.</li><li>Create your student login right away and start the course intro and lessons. Labs and live classes unlock once the fee is received.</li></ol>
 </div>
 <aside class="card sum" style="padding:26px">
 <h3>Fee summary</h3>
@@ -557,7 +557,8 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <p id="cp-msg" class="mut" style="font-size:14px;margin:6px 0 0" aria-live="polite"></p>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:16px"><input type="checkbox" id="f-ok" required style="width:20px;min-height:20px;accent-color:var(--violet);margin-top:2px"><span>I agree to the terms and the 7-day refund policy</span></label>
 <button class="btn glow" style="width:100%;margin-top:16px" type="submit" id="paybtn">Submit enrolment</button>
-<p class="sample" style="margin-top:12px">No online payment. Your enrolment is sent to +91 92920 04435 on WhatsApp; the fee is collected by the Aii Academy team.</p>
+<p id="pay-err" role="alert" style="color:var(--red);font-size:14px;margin:10px 0 0"></p>
+<p class="sample" style="margin-top:12px">No online payment. Your enrolment goes straight to the Aii Academy team; the fee is collected by our team.</p>
 </aside>
 </form>
 </div></div>
@@ -566,15 +567,14 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <!-- ENROLMENT RECEIVED -->
 <section class="view" id="v-enrolled">
 <div class="band"><div class="wrap" style="max-width:720px">
-<span class="tag" style="background:rgba(74,222,128,.12);color:var(--ok);border-color:rgba(74,222,128,.3)">✓ Enrolment ready</span>
-<h1 style="margin-top:16px;font-size:clamp(32px,5vw,52px)" id="r-h">Thank you. One last step: send your enrolment on WhatsApp.</h1>
-<p class="lead">WhatsApp opens with your details filled in. Press send, and our team replies within one working day to confirm your seat and collect the fee.</p>
-<p><a class="btn glow" id="r-wa" href="https://wa.me/919292004435" target="_blank" rel="noopener">Send enrolment on WhatsApp</a></p>
-<p class="mut" style="font-size:14px">WhatsApp didn't open? Tap the button above, or message <a href="https://wa.me/919292004435" target="_blank" rel="noopener">+91 92920 04435</a> with your reference number.</p>
+<span class="tag" style="background:rgba(74,222,128,.12);color:var(--ok);border-color:rgba(74,222,128,.3)">✓ Enrolment received</span>
+<h1 style="margin-top:16px;font-size:clamp(32px,5vw,52px)" id="r-h">Thank you! Your enrolment is received.</h1>
+<p class="lead">Our team will contact you within one working day to confirm your seat and share how to pay. You don't need to do anything else.</p>
+<div class="card" style="margin:22px 0;border-color:rgba(196,181,253,.3)"><h3 style="margin-top:0">Start learning now</h3><p class="mut" style="margin-bottom:14px">Create your student login and open the course intro and lessons today. Labs and live classes unlock once your fee is confirmed.</p><a class="btn glow" id="r-su" href="/student/?signup=1">Create your student login</a></div>
 <div class="card"><div class="row"><span>Reference</span><b id="r-id"></b></div><div class="row"><span>Course</span><b id="r-c"></b></div><div class="row"><span>Payment</span><b>Pending, collected by our team</b></div><div class="row tot"><span>Amount payable</span><span id="r-a"></span></div></div>
 <h3 style="margin-top:28px">What happens next</h3>
-<ol class="mut"><li>Send your enrolment on WhatsApp; the Aii Academy team replies</li><li>Pay the amount above, using the details the team shares</li><li>Payment confirmed: app login, invoice with your GST or VAT details, and batch group</li><li>Start playing lessons and join your first live class</li></ol>
-<div class="card" style="margin:22px 0;border-color:rgba(196,181,253,.3)"><h3 style="margin-top:0">Start learning now</h3><p class="mut" style="margin-bottom:14px">Create your student login and open the course intro and lessons today. Labs and live classes unlock once your fee is confirmed.</p><a class="btn" id="r-su" href="/student/?signup=1">Create your student login</a></div>
+<ol class="mut"><li>Our team contacts you on your WhatsApp number or email within one working day</li><li>Pay the amount above, using the details the team shares</li><li>Payment confirmed: invoice with your GST or VAT details, batch group, and labs and live classes unlock</li></ol>
+<p class="mut" style="font-size:14px">Questions now? <a id="r-wa" href="https://wa.me/919292004435" target="_blank" rel="noopener">Message us on WhatsApp</a> (optional), quoting your reference.</p>
 <p class="mut" style="font-size:14px">Keep your reference number. Quote it when you pay.</p>
 <a class="btn ghost" href="#home">Back to home</a>
 </div></div>

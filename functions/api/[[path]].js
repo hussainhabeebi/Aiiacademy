@@ -11,7 +11,7 @@ import { SCHEMA, MIGRATIONS, DEFAULT_SETTINGS, seedCourses, loadCurriculum } fro
 import { CURRICULA, officeFor, publicOffice } from "../../lib/curriculum/index.js";
 import { aiLabReply, aiCall, monthUsage } from "../../lib/ailab.js";
 import { checkPlay, playCards } from "../../lib/play.js";
-import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
+import { mailConfig, sendMail, otpEmail, testEmail, enrolAlertEmail } from "../../lib/mail.js";
 
 const ADMIN_COOKIE = "aii_admin";
 const STUDENT_COOKIE = "aii_student";
@@ -261,6 +261,18 @@ route("POST", "/api/public/enrol", {}, async (ctx) => {
       num(b.term_number, { min: 0, max: 2, def: 1 }), str(b.plan, { max: 40 }), region,
       num(b.amount, { min: 0, max: 1e7, name: "amount" }), str(b.coupon, { max: 30 }), str(b.note, { max: 1000 }), ts);
     await audit(ctx, "enrolment.website", `${ref} ${mail}`);
+    // Tell the team by email (if email is set up): the support email in settings, else every owner and admin.
+    if (mailConfig(ctx.env).configured) {
+      try {
+        const s = await getSettings(ctx.db);
+        const to = s.support_email ? [s.support_email] : (await all(ctx.db, "SELECT email FROM admins WHERE active=1 AND role IN ('owner','admin')")).map((a) => a.email);
+        const cur = region === "in" ? "₹" : "AED ";
+        const amt = num(b.amount, { min: 0, max: 1e7, def: 0 });
+        const m = enrolAlertEmail({ academy: s.academy_name, ref, name, email: mail, phone, course: str(b.course_label, { max: 160 }) || (course && course.title) || "",
+          amount: amt ? cur + Math.round(amt).toLocaleString(region === "in" ? "en-IN" : "en-US") : "", note: str(b.note, { max: 1000 }), adminUrl: `${new URL(ctx.req.url).origin}/admin/#enrolments` });
+        for (const t of to.slice(0, 5)) await sendMail(ctx.env, { to: t, ...m });
+      } catch (_) { /* the enrolment is saved; the alert is best effort */ }
+    }
   }
   return json({ ok: true, ref });
 });

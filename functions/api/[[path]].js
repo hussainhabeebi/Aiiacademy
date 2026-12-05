@@ -12,7 +12,8 @@ import { CURRICULA, officeFor, publicOffice, storyFor } from "../../lib/curricul
 import { storyView, squadsOf, festivalOf, STORY_XP } from "../../lib/story.js";
 import { aiLabReply, aiCall, monthUsage } from "../../lib/ailab.js";
 import { checkPlay, playCards } from "../../lib/play.js";
-import { mailConfig, sendMail, otpEmail, testEmail, enrolAlertEmail } from "../../lib/mail.js";
+import { mailConfig, sendMail, otpEmail, testEmail, enrolAlertEmail, noticeEmail } from "../../lib/mail.js";
+import { TASK_TEMPLATES, TEMPLATE, COURSE_NAMES } from "../../lib/tasks.js";
 
 const ADMIN_COOKIE = "aii_admin";
 const STUDENT_COOKIE = "aii_student";
@@ -363,7 +364,8 @@ route("GET", "/api/admin/dashboard", ANY_STAFF, async (ctx) => {
     (SELECT COUNT(*) FROM courses WHERE status='published') AS courses,
     (SELECT COUNT(*) FROM batches WHERE status IN ('planned','running')) AS batches,
     (SELECT COUNT(*) FROM enrolments WHERE status IN ('pending','confirmed')) AS open_enrolments,
-    (SELECT COUNT(*) FROM ai_keys WHERE active=1) AS ai_keys`);
+    (SELECT COUNT(*) FROM ai_keys WHERE active=1) AS ai_keys,
+    (SELECT COUNT(*) FROM tasks WHERE status IN ('posted','review')) AS tasks`);
   const money = await all(db, `SELECT e.region,
       SUM(e.amount_payable) AS payable,
       SUM(COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.enrolment_id=e.id),0)) AS paid
@@ -646,6 +648,7 @@ function enrolFields(b) {
 }
 route("POST", "/api/admin/enrolments", ADMIN_ONLY, async (ctx) => {
   const sid = num(ctx.body.student_id, { min: 1, name: "student" });
+  if (!sid || !(await one(ctx.db, "SELECT id FROM students WHERE id=? AND status='active'", sid))) throw new HttpError(400, "Choose an active student");
   if (!(await one(ctx.db, "SELECT id FROM students WHERE id=?", sid))) throw new HttpError(404, "Student not found");
   const f = enrolFields(ctx.body);
   const ref = genRef();
@@ -1285,6 +1288,426 @@ route("GET", "/api/public/top", {}, async (ctx) => {
   const short = (n) => { const p = String(n).trim().split(/\s+/); return p[0] + (p.length > 1 ? ` ${p[p.length - 1][0].toUpperCase()}.` : ""); };
   const s = await getSettings(ctx.db);
   return json({ top: rows.map((r, i) => ({ rank: i + 1, name: short(r.name), course: r.course || "", xp: r.xp })), festival: festivalOf(s, today()) }, 200, { "cache-control": "public, max-age=300" });
+});
+
+// ================================================================ Aii Tasks: part-time paid tasks (India only)
+// Businesses post a task from a template; an admin checks it, sets the price and opens it; an eligible student
+// takes it, uploads the work and submits; a coach reviews it and delivers it; the business accepts (and rates) or
+// asks for changes. Money moves outside the app: the academy invoices the business and pays the student by UPI or
+// bank, and records both here. Businesses never see the student's contact details, and students see only the
+// business's name and city.
+const BIZ_COOKIE = "aii_biz";
+const BIZ_TTL = 30 * 24 * 3600;
+const MAX_FILE = 1024 * 1024; // 1 MB per file (stored in D1)
+const MAX_FILES = 8;
+const ACTIVE_LIMIT = 2; // tasks a student can hold at once
+
+async function currentBusiness(ctx) {
+  const id = await sessionUser(ctx, BIZ_COOKIE, "business");
+  if (!id) return null;
+  return one(ctx.db, "SELECT id,name,contact,email,phone,city,gstin,status FROM businesses WHERE id=? AND status='active'", id);
+}
+async function needBusiness(ctx) {
+  const b = await currentBusiness(ctx);
+  if (!b) throw new HttpError(401, "Please sign in");
+  return b;
+}
+const tplPublic = (t) => ({ key: t.key, course: t.course, courseName: COURSE_NAMES[t.course], week: t.week, icon: t.icon, title: t.title, what: t.what, deliver: t.deliver, ask: t.ask, price: t.price });
+async function taskNotify(ctx, to, title, lines, path, linkLabel) {
+  if (!mailConfig(ctx.env).configured || !to) return;
+  try {
+    const s = await getSettings(ctx.db);
+    await sendMail(ctx.env, { to, ...noticeEmail({ academy: s.academy_name, title, lines, link: `${new URL(ctx.req.url).origin}${path}`, linkLabel }) });
+  } catch (_) { /* best effort */ }
+}
+async function staffEmails(ctx) {
+  const s = await getSettings(ctx.db);
+  return s.support_email ? [s.support_email] : (await all(ctx.db, "SELECT email FROM admins WHERE active=1 AND role IN ('owner','admin')")).map((a) => a.email).slice(0, 5);
+}
+async function taskFiles(ctx, taskId) {
+  return all(ctx.db, "SELECT id,who,name,type,size,at FROM task_files WHERE task_id=? ORDER BY id", taskId);
+}
+async function taskNotes(ctx, taskId, forStudent) {
+  // Students see coach notes and the business's notes, without the business contact's name.
+  const rows = await all(ctx.db, "SELECT who,author,body,at FROM task_notes WHERE task_id=? ORDER BY id", taskId);
+  return forStudent ? rows.map((r) => ({ ...r, author: r.who === "business" ? "Business" : r.who === "student" ? "You" : "Coach" })) : rows;
+}
+async function addFile(ctx, task, who) {
+  const name = str(ctx.body.name, { required: true, max: 120, name: "file name" }).replace(/[\\/:*?"<>|]+/g, "_");
+  const type = str(ctx.body.type, { max: 100 }) || "application/octet-stream";
+  const data = typeof ctx.body.data === "string" ? ctx.body.data.replace(/^data:[^,]*,/, "") : "";
+  if (!data || !/^[A-Za-z0-9+/=\s]+$/.test(data)) throw new HttpError(400, "File missing");
+  const size = Math.floor((data.replace(/\s/g, "").length * 3) / 4);
+  if (size > MAX_FILE) throw new HttpError(413, "Each file can be up to 1 MB. Zip it or split it.");
+  const n = await one(ctx.db, "SELECT COUNT(*) AS n FROM task_files WHERE task_id=?", task.id);
+  if (n.n >= MAX_FILES) throw new HttpError(400, `Up to ${MAX_FILES} files per task`);
+  await run(ctx.db, "INSERT INTO task_files (task_id,who,name,type,size,data,at) VALUES (?,?,?,?,?,?,?)", task.id, who, name, type, size, data.replace(/\s/g, ""), now());
+  return json({ ok: true, files: await taskFiles(ctx, task.id) });
+}
+// Can this student take this kind of task? Indian enrolment, confirmed (or full access), and the week's lessons done.
+async function taskEligibility(ctx, sid, tpl) {
+  const e = await one(ctx.db, `SELECT e.course_id FROM enrolments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=? AND c.code=? AND e.region='in'
+    AND (e.status IN ('confirmed','completed') OR (e.full_access=1 AND e.status!='cancelled')) LIMIT 1`, sid, tpl.course);
+  if (!e) return { ok: false, why: `Needs a confirmed ${COURSE_NAMES[tpl.course]} enrolment (India)` };
+  const st = { student: { id: sid } };
+  if (!(await weekLessonsDone({ ...ctx, ...st }, e.course_id, tpl.week))) return { ok: false, why: `Finish week ${tpl.week}'s lessons of ${COURSE_NAMES[tpl.course]}` };
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- public
+route("GET", "/api/public/task-templates", {}, async () => json({ templates: TASK_TEMPLATES.map(tplPublic) }, 200, { "cache-control": "public, max-age=3600" }));
+
+// ---------------------------------------------------------------- business accounts
+route("POST", "/api/business/signup", {}, async (ctx) => {
+  await throttle(ctx, `bizsignup|${ctx.ip}`, 5, "Too many sign-ups from here. Try again in 15 minutes.");
+  const b = ctx.body;
+  const f = {
+    name: str(b.name, { required: true, max: 120, name: "business name" }),
+    contact: str(b.contact, { required: true, max: 80, name: "your name" }),
+    email: email(b.email),
+    phone: str(b.phone, { required: true, max: 30, name: "phone" }),
+    city: str(b.city, { max: 80 }),
+    gstin: str(b.gstin, { max: 20 }).toUpperCase(),
+  };
+  if (f.phone.replace(/\D/g, "").length < 10) throw new HttpError(400, "Enter a valid phone number");
+  if (f.gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(f.gstin)) throw new HttpError(400, "That GSTIN doesn't look right (15 characters), or leave it empty");
+  const pw = password(b.password);
+  if (await one(ctx.db, "SELECT id FROM businesses WHERE email=?", f.email)) throw new HttpError(409, "There's already a business account with this email. Sign in instead.");
+  await failAttempt(ctx, `bizsignup|${ctx.ip}`);
+  const r = await run(ctx.db, "INSERT INTO businesses (name,contact,email,phone,city,gstin,pass_hash,status,created_at,last_login) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    f.name, f.contact, f.email, f.phone, f.city, f.gstin, await hashPassword(pw), "active", now(), now());
+  const id = r.meta.last_row_id;
+  await audit(ctx, "business.signup", `${f.name} <${f.email}>`);
+  const token = await newSession(ctx.db, "business", id, BIZ_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(BIZ_COOKIE, token, BIZ_TTL) });
+});
+route("POST", "/api/business/login", {}, async (ctx) => {
+  const mail = email(ctx.body.email);
+  const key = `biz|${mail}|${ctx.ip}`;
+  await throttle(ctx, key, 10, "Too many wrong tries. Try again in 15 minutes, or ask us for a new password.");
+  const b = await one(ctx.db, "SELECT id,pass_hash,status FROM businesses WHERE email=?", mail);
+  const raw = typeof ctx.body.password === "string" ? ctx.body.password : "";
+  if (!b || !(await verifyPassword(raw, b.pass_hash))) { await failAttempt(ctx, key); throw new HttpError(401, "That email or password doesn't match."); }
+  await clearAttempts(ctx, key);
+  if (b.status !== "active") throw new HttpError(403, "This business account is not active. Please contact the academy.");
+  await run(ctx.db, "UPDATE businesses SET last_login=? WHERE id=?", now(), b.id);
+  const token = await newSession(ctx.db, "business", b.id, BIZ_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(BIZ_COOKIE, token, BIZ_TTL) });
+});
+route("POST", "/api/business/logout", {}, async (ctx) => {
+  await endSession(ctx, BIZ_COOKIE);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(BIZ_COOKIE, "", 0) });
+});
+route("GET", "/api/business/me", {}, async (ctx) => {
+  const b = await needBusiness(ctx);
+  const tasks = await all(ctx.db, `SELECT id,template,title,brief,answers,deadline,status,price,coach_note,rating,review,created_at,delivered_at,done_at,biz_paid_at,
+      CASE WHEN student_id IS NULL THEN 0 ELSE 1 END AS has_student FROM tasks WHERE business_id=? ORDER BY id DESC`, b.id);
+  for (const t of tasks) {
+    try { t.answers = JSON.parse(t.answers || "{}"); } catch { t.answers = {}; }
+    // The business sees the student's files only once a coach has delivered them.
+    t.files = (await taskFiles(ctx, t.id)).filter((f) => f.who === "business" || ["delivered", "changes", "done"].includes(t.status));
+    t.notes = (await taskNotes(ctx, t.id)).map((n) => ({ ...n, author: n.who === "business" ? "You" : n.who === "student" ? "Student" : "Aii Academy" }));
+  }
+  const s = await getSettings(ctx.db);
+  return json({ business: b, tasks, templates: TASK_TEMPLATES.map(tplPublic), academy: { name: s.academy_name, whatsapp: s.whatsapp } });
+});
+route("POST", "/api/business/tasks", {}, async (ctx) => {
+  const b = await needBusiness(ctx);
+  const tpl = TEMPLATE.get(ctx.body.template);
+  if (!tpl) throw new HttpError(400, "Choose a task type");
+  const open = await one(ctx.db, "SELECT COUNT(*) AS n FROM tasks WHERE business_id=? AND status IN ('posted','open','assigned','review','changes')", b.id);
+  if (open.n >= 10) throw new HttpError(429, "You have 10 tasks in progress. Wait for some to finish, or talk to us.");
+  const answers = {};
+  for (const [k, label] of tpl.ask) answers[k] = str(ctx.body.answers && ctx.body.answers[k], { max: 200, name: label });
+  const brief = str(ctx.body.brief, { required: true, max: 3000, name: "what you need" });
+  const deadline = ctx.body.deadline ? date(ctx.body.deadline) : null;
+  const title = str(ctx.body.title, { max: 120 }) || tpl.title;
+  const r = await run(ctx.db, "INSERT INTO tasks (business_id,template,title,brief,answers,deadline,status,price,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+    b.id, tpl.key, title, brief, JSON.stringify(answers), deadline, "posted", tpl.price[0], now());
+  await audit(ctx, "task.posted", `#${r.meta.last_row_id} ${title} by ${b.name}`);
+  for (const to of await staffEmails(ctx)) await taskNotify(ctx, to, `New task posted: ${title}`, [`${b.name}${b.city ? `, ${b.city}` : ""} posted a task.`, "Check it, set the price and open it for students."], "/admin/#/tasks", "Open tasks");
+  return json({ ok: true, id: r.meta.last_row_id });
+});
+async function bizTask(ctx) {
+  const b = await needBusiness(ctx);
+  const t = await one(ctx.db, "SELECT * FROM tasks WHERE id=? AND business_id=?", ctx.params.id, b.id);
+  if (!t) throw new HttpError(404, "Task not found");
+  return { b, t };
+}
+route("POST", "/api/business/tasks/:id/files", {}, async (ctx) => {
+  const { t } = await bizTask(ctx);
+  if (!["posted", "open", "assigned", "changes"].includes(t.status)) throw new HttpError(400, "Files can't be added at this stage");
+  return addFile(ctx, t, "business");
+});
+route("POST", "/api/business/tasks/:id/note", {}, async (ctx) => {
+  const { b, t } = await bizTask(ctx);
+  if (["done", "cancelled"].includes(t.status)) throw new HttpError(400, "This task is closed");
+  await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "business", b.contact, str(ctx.body.body, { required: true, max: 2000, name: "message" }), now());
+  return json({ ok: true });
+});
+route("POST", "/api/business/tasks/:id/cancel", {}, async (ctx) => {
+  const { t } = await bizTask(ctx);
+  if (!["posted", "open"].includes(t.status)) throw new HttpError(400, "A student is already working on this. Message us to cancel.");
+  await run(ctx.db, "UPDATE tasks SET status='cancelled' WHERE id=?", t.id);
+  return json({ ok: true });
+});
+route("POST", "/api/business/tasks/:id/changes", {}, async (ctx) => {
+  const { b, t } = await bizTask(ctx);
+  if (t.status !== "delivered") throw new HttpError(400, "You can ask for changes once the work is delivered");
+  const note = str(ctx.body.note, { required: true, max: 2000, name: "what to change" });
+  await run(ctx.db, "UPDATE tasks SET status='changes' WHERE id=?", t.id);
+  await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "business", b.contact, `Changes requested: ${note}`, now());
+  const st = t.student_id && (await one(ctx.db, "SELECT email FROM students WHERE id=?", t.student_id));
+  if (st) await taskNotify(ctx, st.email, `Changes requested: ${t.title}`, ["The business asked for changes. Open the task to see what to fix."], "/student/#tasks", "Open my tasks");
+  return json({ ok: true });
+});
+route("POST", "/api/business/tasks/:id/accept", {}, async (ctx) => {
+  const { t } = await bizTask(ctx);
+  if (t.status !== "delivered") throw new HttpError(400, "Nothing to accept yet");
+  const rating = num(ctx.body.rating, { min: 1, max: 5, name: "rating" });
+  if (!rating) throw new HttpError(400, "Give a rating from 1 to 5");
+  await run(ctx.db, "UPDATE tasks SET status='done', done_at=?, rating=?, review=? WHERE id=?", now(), rating, str(ctx.body.review, { max: 1000 }), t.id);
+  await audit(ctx, "task.done", `#${t.id} rated ${rating}`);
+  const st = t.student_id && (await one(ctx.db, "SELECT email FROM students WHERE id=?", t.student_id));
+  if (st) await taskNotify(ctx, st.email, `Task accepted: ${t.title}`, [`The business accepted your work and rated it ${rating} out of 5.`, "Your payout is recorded once the academy pays it."], "/student/#tasks", "Open my tasks");
+  return json({ ok: true });
+});
+
+// Files: the business that owns the task, the student doing it (until it closes), and staff.
+route("GET", "/api/tasks/files/:id", {}, async (ctx) => {
+  const f = await one(ctx.db, "SELECT f.*, t.business_id, t.student_id, t.status FROM task_files f JOIN tasks t ON t.id=f.task_id WHERE f.id=?", ctx.params.id);
+  if (!f) throw new HttpError(404, "File not found");
+  let ok = !!(await currentAdmin(ctx));
+  if (!ok) { const b = await currentBusiness(ctx); ok = !!b && b.id === f.business_id && (f.who === "business" || ["delivered", "changes", "done"].includes(f.status)); }
+  if (!ok) { const s = await currentStudent(ctx); ok = !!s && s.id === f.student_id && (f.who === "student" || !["done", "cancelled"].includes(f.status)); }
+  if (!ok) throw new HttpError(403, "You can't open this file");
+  const bin = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+  return new Response(bin, { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${f.name.replace(/[^\w.\- ()]+/g, "_")}"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+});
+
+// ---------------------------------------------------------------- students
+route("GET", "/api/student/tasks", { student: true }, async (ctx) => {
+  const sid = ctx.student.id;
+  const india = await one(ctx.db, "SELECT id FROM enrolments WHERE student_id=? AND region='in' AND status!='cancelled' LIMIT 1", sid);
+  const me = await one(ctx.db, "SELECT upi FROM students WHERE id=?", sid);
+  const mine = await all(ctx.db, `SELECT t.id,t.template,t.title,t.brief,t.answers,t.deadline,t.status,t.payout,t.coach_note,t.rating,t.review,t.assigned_at,t.done_at,t.paid_at,t.paid_method,t.paid_ref,
+      b.name AS business, b.city FROM tasks t JOIN businesses b ON b.id=t.business_id WHERE t.student_id=? ORDER BY t.id DESC`, sid);
+  for (const t of mine) {
+    try { t.answers = JSON.parse(t.answers || "{}"); } catch { t.answers = {}; }
+    t.files = (await taskFiles(ctx, t.id)).filter((f) => f.who === "student" || !["done", "cancelled"].includes(t.status));
+    t.notes = await taskNotes(ctx, t.id, true);
+  }
+  let open = [];
+  if (india) {
+    const rows = await all(ctx.db, `SELECT t.id,t.template,t.title,t.brief,t.answers,t.deadline,t.payout,t.opened_at,b.name AS business,b.city FROM tasks t JOIN businesses b ON b.id=t.business_id
+      WHERE t.status='open' AND t.student_id IS NULL ORDER BY t.opened_at DESC LIMIT 50`);
+    for (const t of rows) {
+      const tpl = TEMPLATE.get(t.template);
+      if (!tpl) continue;
+      try { t.answers = JSON.parse(t.answers || "{}"); } catch { t.answers = {}; }
+      const el = await taskEligibility(ctx, sid, tpl);
+      open.push({ ...t, eligible: el.ok, why: el.why || "" });
+    }
+  }
+  const earned = mine.filter((t) => t.status === "done").reduce((a, t) => a + t.payout, 0);
+  const paid = mine.filter((t) => t.paid_at).reduce((a, t) => a + t.payout, 0);
+  return json({ india: !!india, upi: (me && me.upi) || "", open, mine, earned, paid, templates: TASK_TEMPLATES.map(tplPublic), activeLimit: ACTIVE_LIMIT });
+});
+route("POST", "/api/student/upi", { student: true }, async (ctx) => {
+  const upi = str(ctx.body.upi, { max: 60, name: "UPI ID" });
+  if (upi && !/^[\w.\-]{2,}@[a-zA-Z][\w.\-]{1,}$/.test(upi)) throw new HttpError(400, "That doesn't look like a UPI ID (like name@okbank)");
+  await run(ctx.db, "UPDATE students SET upi=? WHERE id=?", upi || null, ctx.student.id);
+  return json({ ok: true });
+});
+async function studentTask(ctx) {
+  const t = await one(ctx.db, "SELECT * FROM tasks WHERE id=? AND student_id=?", ctx.params.id, ctx.student.id);
+  if (!t) throw new HttpError(404, "Task not found");
+  return t;
+}
+route("POST", "/api/student/tasks/:id/take", { student: true }, async (ctx) => {
+  const t = await one(ctx.db, "SELECT * FROM tasks WHERE id=?", ctx.params.id);
+  if (!t || t.status !== "open" || t.student_id) throw new HttpError(409, "Someone else just took this task");
+  const tpl = TEMPLATE.get(t.template);
+  const el = await taskEligibility(ctx, ctx.student.id, tpl);
+  if (!el.ok) throw new HttpError(403, el.why);
+  const active = await one(ctx.db, "SELECT COUNT(*) AS n FROM tasks WHERE student_id=? AND status IN ('assigned','review','changes')", ctx.student.id);
+  if (active.n >= ACTIVE_LIMIT) throw new HttpError(429, `You can hold ${ACTIVE_LIMIT} tasks at a time. Finish one first.`);
+  const r = await run(ctx.db, "UPDATE tasks SET status='assigned', student_id=?, assigned_at=? WHERE id=? AND status='open' AND student_id IS NULL", ctx.student.id, now(), t.id);
+  if (!r.meta.changes) throw new HttpError(409, "Someone else just took this task");
+  await audit(ctx, "task.taken", `#${t.id}`);
+  return json({ ok: true });
+});
+route("POST", "/api/student/tasks/:id/drop", { student: true }, async (ctx) => {
+  const t = await studentTask(ctx);
+  if (t.status !== "assigned") throw new HttpError(400, "You can only give back a task before you submit it");
+  await run(ctx.db, "UPDATE tasks SET status='open', student_id=NULL, assigned_at=NULL WHERE id=?", t.id);
+  await run(ctx.db, "DELETE FROM task_files WHERE task_id=? AND who='student'", t.id);
+  return json({ ok: true });
+});
+route("POST", "/api/student/tasks/:id/files", { student: true }, async (ctx) => {
+  const t = await studentTask(ctx);
+  if (!["assigned", "changes"].includes(t.status)) throw new HttpError(400, "Files can't be added at this stage");
+  return addFile(ctx, t, "student");
+});
+route("POST", "/api/student/tasks/:id/note", { student: true }, async (ctx) => {
+  const t = await studentTask(ctx);
+  if (["done", "cancelled"].includes(t.status)) throw new HttpError(400, "This task is closed");
+  await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "student", ctx.student.name, str(ctx.body.body, { required: true, max: 2000, name: "message" }), now());
+  return json({ ok: true });
+});
+route("POST", "/api/student/tasks/:id/submit", { student: true }, async (ctx) => {
+  const t = await studentTask(ctx);
+  if (!["assigned", "changes"].includes(t.status)) throw new HttpError(400, "This task isn't waiting for your work");
+  const n = await one(ctx.db, "SELECT COUNT(*) AS n FROM task_files WHERE task_id=? AND who='student'", t.id);
+  if (!n.n) throw new HttpError(400, "Upload your work first");
+  const note = str(ctx.body.note, { max: 2000 });
+  if (note) await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "student", ctx.student.name, note, now());
+  await run(ctx.db, "UPDATE tasks SET status='review', submitted_at=? WHERE id=?", now(), t.id);
+  for (const to of await staffEmails(ctx)) await taskNotify(ctx, to, `Ready for review: ${t.title}`, [`${ctx.student.name} submitted task #${t.id}. Check it before it goes to the business.`], "/admin/#/tasks", "Review it");
+  return json({ ok: true });
+});
+
+// ---------------------------------------------------------------- admin
+route("GET", "/api/admin/tasks", ANY_STAFF, async (ctx) => {
+  const status = ctx.url.searchParams.get("status") || "";
+  const tasks = await all(ctx.db, `SELECT t.id,t.template,t.title,t.status,t.price,t.payout,t.deadline,t.created_at,t.rating,t.biz_paid_at,t.paid_at,
+      b.name AS business, b.city, s.name AS student FROM tasks t JOIN businesses b ON b.id=t.business_id LEFT JOIN students s ON s.id=t.student_id
+    WHERE (?='' OR t.status=?) ORDER BY CASE t.status WHEN 'posted' THEN 0 WHEN 'review' THEN 1 WHEN 'changes' THEN 2 ELSE 3 END, t.id DESC LIMIT 300`, status, status);
+  const counts = await all(ctx.db, "SELECT status, COUNT(*) AS n FROM tasks GROUP BY status");
+  const owed = await one(ctx.db, "SELECT COALESCE(SUM(payout),0) AS owed, COUNT(*) AS n FROM tasks WHERE status='done' AND paid_at IS NULL");
+  const unbilled = await one(ctx.db, "SELECT COALESCE(SUM(price),0) AS due, COUNT(*) AS n FROM tasks WHERE status IN ('delivered','done') AND biz_paid_at IS NULL");
+  const s = await getSettings(ctx.db);
+  return json({ tasks, counts, owed, unbilled, share: Number(s.tasks_share) || 0 });
+});
+route("GET", "/api/admin/tasks/:id", ANY_STAFF, async (ctx) => {
+  const t = await one(ctx.db, `SELECT t.*, b.name AS business, b.contact, b.email AS biz_email, b.phone AS biz_phone, b.city, b.gstin,
+      s.name AS student, s.email AS student_email, s.phone AS student_phone, s.upi AS student_upi
+    FROM tasks t JOIN businesses b ON b.id=t.business_id LEFT JOIN students s ON s.id=t.student_id WHERE t.id=?`, ctx.params.id);
+  if (!t) throw new HttpError(404, "Task not found");
+  try { t.answers = JSON.parse(t.answers || "{}"); } catch { t.answers = {}; }
+  t.files = await taskFiles(ctx, t.id);
+  t.notes = await taskNotes(ctx, t.id);
+  const tpl = TEMPLATE.get(t.template);
+  // Students who could take it: an Indian enrolment in the course.
+  const cands = tpl ? await all(ctx.db, `SELECT DISTINCT s.id, s.name, s.email FROM students s JOIN enrolments e ON e.student_id=s.id JOIN courses c ON c.id=e.course_id
+      WHERE c.code=? AND e.region='in' AND s.status='active' AND (e.status IN ('confirmed','completed') OR (e.full_access=1 AND e.status!='cancelled')) ORDER BY s.name LIMIT 200`, tpl.course) : [];
+  const eligible = [];
+  for (const c of cands) { const el = await taskEligibility(ctx, c.id, tpl); eligible.push({ ...c, ok: el.ok, why: el.why || "" }); }
+  const s = await getSettings(ctx.db);
+  return json({ task: t, template: tpl ? tplPublic(tpl) : null, eligible, share: Number(s.tasks_share) || 0 });
+});
+async function adminTask(ctx) {
+  const t = await one(ctx.db, "SELECT * FROM tasks WHERE id=?", ctx.params.id);
+  if (!t) throw new HttpError(404, "Task not found");
+  return t;
+}
+route("PUT", "/api/admin/tasks/:id", ADMIN_ONLY, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (["done", "cancelled"].includes(t.status)) throw new HttpError(400, "This task is closed");
+  const price = num(ctx.body.price, { min: 0, max: 1e6, name: "price" });
+  const s = await getSettings(ctx.db);
+  const payout = ctx.body.payout !== undefined && ctx.body.payout !== "" ? num(ctx.body.payout, { min: 0, max: price, name: "student payout" }) : Math.round(price * (100 - (Number(s.tasks_share) || 0)) / 100);
+  await run(ctx.db, "UPDATE tasks SET title=?, brief=?, deadline=?, price=?, payout=? WHERE id=?",
+    str(ctx.body.title, { required: true, max: 120, name: "title" }), str(ctx.body.brief, { required: true, max: 3000, name: "brief" }), ctx.body.deadline ? date(ctx.body.deadline) : null, price, payout, t.id);
+  await audit(ctx, "task.updated", `#${t.id} price ${price} payout ${payout}`);
+  return json({ ok: true });
+});
+route("POST", "/api/admin/tasks/:id/open", ADMIN_ONLY, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (t.status !== "posted") throw new HttpError(400, "Only new tasks can be opened");
+  if (!(t.price > 0) || !(t.payout > 0)) throw new HttpError(400, "Set the price and the student payout first");
+  await run(ctx.db, "UPDATE tasks SET status='open', opened_at=? WHERE id=?", now(), t.id);
+  await audit(ctx, "task.opened", `#${t.id}`);
+  const b = await one(ctx.db, "SELECT email FROM businesses WHERE id=?", t.business_id);
+  await taskNotify(ctx, b.email, `Your task is live: ${t.title}`, [`Price agreed: ₹${Math.round(t.price).toLocaleString("en-IN")}. A trained student will pick it up, and an academy coach checks the work before you get it.`], "/business/", "Open your tasks");
+  return json({ ok: true });
+});
+route("POST", "/api/admin/tasks/:id/assign", ADMIN_ONLY, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (!["posted", "open", "assigned"].includes(t.status)) throw new HttpError(400, "This task can't be reassigned now");
+  if (!(t.price > 0) || !(t.payout > 0)) throw new HttpError(400, "Set the price and the student payout first");
+  const sid = num(ctx.body.student_id, { min: 1, name: "student" });
+  if (!sid || !(await one(ctx.db, "SELECT id FROM students WHERE id=? AND status='active'", sid))) throw new HttpError(400, "Choose an active student");
+  const el = await taskEligibility(ctx, sid, TEMPLATE.get(t.template));
+  if (!el.ok && !ctx.body.override) throw new HttpError(400, `${el.why}. Tick "assign anyway" to override.`);
+  if (t.student_id && t.student_id !== sid) await run(ctx.db, "DELETE FROM task_files WHERE task_id=? AND who='student'", t.id);
+  await run(ctx.db, "UPDATE tasks SET status='assigned', student_id=?, assigned_at=?, opened_at=COALESCE(opened_at,?) WHERE id=?", sid, now(), now(), t.id);
+  await audit(ctx, "task.assigned", `#${t.id} to student ${sid}`);
+  const st = await one(ctx.db, "SELECT email FROM students WHERE id=?", sid);
+  if (st) await taskNotify(ctx, st.email, `New paid task for you: ${t.title}`, [`Payout: ₹${Math.round(t.payout).toLocaleString("en-IN")} once the business accepts it.`], "/student/#tasks", "Open my tasks");
+  return json({ ok: true });
+});
+route("POST", "/api/admin/tasks/:id/review", ANY_STAFF, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (t.status !== "review") throw new HttpError(400, "Nothing to review");
+  const note = str(ctx.body.note, { max: 2000 });
+  if (ctx.body.approve) {
+    await run(ctx.db, "UPDATE tasks SET status='delivered', delivered_at=?, coach_note=? WHERE id=?", now(), note, t.id);
+    if (note) await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "coach", ctx.admin.name, note, now());
+    const b = await one(ctx.db, "SELECT email FROM businesses WHERE id=?", t.business_id);
+    await taskNotify(ctx, b.email, `Work delivered: ${t.title}`, ["Your task is done and checked by an academy coach. Download it, then accept it or ask for changes."], "/business/", "See the work");
+  } else {
+    if (!note) throw new HttpError(400, "Tell the student what to fix");
+    await run(ctx.db, "UPDATE tasks SET status='changes', coach_note=? WHERE id=?", note, t.id);
+    await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "coach", ctx.admin.name, `Coach review: ${note}`, now());
+    const st = await one(ctx.db, "SELECT email FROM students WHERE id=?", t.student_id);
+    if (st) await taskNotify(ctx, st.email, `Fixes needed: ${t.title}`, ["Your coach checked your work and asked for a few fixes before it goes to the business."], "/student/#tasks", "Open my tasks");
+  }
+  await audit(ctx, ctx.body.approve ? "task.delivered" : "task.sent_back", `#${t.id}`);
+  return json({ ok: true });
+});
+route("POST", "/api/admin/tasks/:id/note", ANY_STAFF, async (ctx) => {
+  const t = await adminTask(ctx);
+  await run(ctx.db, "INSERT INTO task_notes (task_id,who,author,body,at) VALUES (?,?,?,?,?)", t.id, "coach", ctx.admin.name, str(ctx.body.body, { required: true, max: 2000, name: "message" }), now());
+  return json({ ok: true });
+});
+route("POST", "/api/admin/tasks/:id/cancel", ADMIN_ONLY, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (t.status === "done") throw new HttpError(400, "A finished task can't be cancelled");
+  await run(ctx.db, "UPDATE tasks SET status='cancelled' WHERE id=?", t.id);
+  await audit(ctx, "task.cancelled", `#${t.id}`);
+  return json({ ok: true });
+});
+// Money, recorded by hand: the business paid the academy; the academy paid the student.
+route("POST", "/api/admin/tasks/:id/business-paid", ADMIN_ONLY, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (["posted", "cancelled"].includes(t.status)) throw new HttpError(400, "This task has no agreed price yet");
+  await run(ctx.db, "UPDATE tasks SET biz_paid_at=?, biz_paid_ref=? WHERE id=?", date(ctx.body.paid_on || today()), str(ctx.body.reference, { max: 120 }), t.id);
+  await audit(ctx, "task.business_paid", `#${t.id} ${t.price}`);
+  return json({ ok: true });
+});
+route("POST", "/api/admin/tasks/:id/payout", ADMIN_ONLY, async (ctx) => {
+  const t = await adminTask(ctx);
+  if (t.status !== "done") throw new HttpError(400, "Pay the student after the business accepts the work");
+  if (t.paid_at) throw new HttpError(409, "This payout is already recorded");
+  const method = oneOf(ctx.body.method, ["upi", "bank", "cash", "other"], "method", "upi");
+  await run(ctx.db, "UPDATE tasks SET paid_at=?, paid_method=?, paid_ref=? WHERE id=?", date(ctx.body.paid_on || today()), method, str(ctx.body.reference, { required: true, max: 120, name: "payment reference" }), t.id);
+  await audit(ctx, "task.student_paid", `#${t.id} ${t.payout} ${method}`);
+  const st = await one(ctx.db, "SELECT email FROM students WHERE id=?", t.student_id);
+  if (st) await taskNotify(ctx, st.email, `Payout sent: ₹${Math.round(t.payout).toLocaleString("en-IN")}`, [`For "${t.title}". Reference: ${str(ctx.body.reference, { max: 120 })}.`], "/student/#tasks", "Open my tasks");
+  return json({ ok: true });
+});
+route("GET", "/api/admin/businesses", ANY_STAFF, async (ctx) => {
+  const rows = await all(ctx.db, `SELECT b.id,b.name,b.contact,b.email,b.phone,b.city,b.gstin,b.status,b.created_at,b.last_login,
+      (SELECT COUNT(*) FROM tasks t WHERE t.business_id=b.id) AS tasks, (SELECT COALESCE(SUM(price),0) FROM tasks t WHERE t.business_id=b.id AND t.status='done') AS billed
+    FROM businesses b ORDER BY b.id DESC LIMIT 500`);
+  return json({ businesses: rows });
+});
+route("POST", "/api/admin/businesses/:id/password", ADMIN_ONLY, async (ctx) => {
+  const b = await one(ctx.db, "SELECT id,name FROM businesses WHERE id=?", ctx.params.id);
+  if (!b) throw new HttpError(404, "Business not found");
+  const pw = randomPassword();
+  await run(ctx.db, "UPDATE businesses SET pass_hash=? WHERE id=?", await hashPassword(pw), b.id);
+  await run(ctx.db, "DELETE FROM sessions WHERE kind='business' AND user_id=?", b.id);
+  await audit(ctx, "business.password_reset", b.name);
+  return json({ password: pw });
+});
+route("PUT", "/api/admin/businesses/:id", ADMIN_ONLY, async (ctx) => {
+  const status = oneOf(ctx.body.status, ["active", "blocked"], "status");
+  await run(ctx.db, "UPDATE businesses SET status=? WHERE id=?", status, ctx.params.id);
+  if (status === "blocked") await run(ctx.db, "DELETE FROM sessions WHERE kind='business' AND user_id=?", ctx.params.id);
+  await audit(ctx, "business.status", `${ctx.params.id} ${status}`);
+  return json({ ok: true });
 });
 
 // ---------------------------------------------------------------- the boss's inbox (AI job simulation)

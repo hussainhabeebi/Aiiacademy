@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#420490">
+<meta name="robots" content="noindex">
+<title>Aii Tasks for business · Aii Academy</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+<style>
+.shead{background:#420490;color:#fff;padding:12px clamp(16px,4vw,40px);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.shead a{color:#fff;text-decoration:none;font:600 19px "Outfit",sans-serif;display:flex;gap:10px;align-items:center}.shead svg{width:32px;height:32px;flex:none}
+.shead button{background:transparent;border-color:#b9a0f5}
+.wrap{max-width:980px;margin:0 auto;padding:20px clamp(14px,4vw,40px)}
+.hero{background:linear-gradient(135deg,#1a0b3d,#420490);color:#fff;border-radius:18px;padding:22px;margin-bottom:16px}
+.hero h1{color:#fff;margin:0 0 6px;font:700 clamp(24px,5vw,32px) "Outfit",sans-serif}.hero p{margin:0;opacity:.9}
+.how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 0}.how div{background:rgba(255,255,255,.1);border-radius:12px;padding:10px 12px;font-size:13.5px}.how b{display:block;font-size:15px}
+@media (max-width:720px){.how{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.tpl{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;white-space:normal;background:#fff;color:var(--ink);border:1.5px solid var(--line);border-radius:14px;padding:14px;min-height:0;font-weight:400}
+.tpl:hover{border-color:var(--brand)}.tpl .i{font-size:26px}.tpl b{font-size:15px}.tpl small{color:var(--mut)}
+.task{border-left:5px solid var(--brand)}.task.done{border-left-color:var(--ok)}.task.cancelled{border-left-color:#bbb;opacity:.75}.task.delivered{border-left-color:#ffb000}
+.steps{display:flex;gap:4px;margin:10px 0}.steps i{flex:1;height:6px;border-radius:9px;background:var(--line)}.steps i.on{background:var(--brand)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv span{color:var(--mut)}
+.files{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}.files li{display:flex;justify-content:space-between;gap:8px;background:var(--soft);border-radius:10px;padding:8px 12px;font-size:14px}
+.notes{display:grid;gap:6px;margin:8px 0}.notes p{margin:0;background:#f7f5fb;border-radius:10px;padding:8px 12px;font-size:14px}.notes p.me{background:var(--soft)}
+.rowb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.stars{display:flex;gap:4px}.stars button{background:#fff;color:#ffb000;border-color:var(--line);font-size:20px;min-width:44px;justify-content:center}.stars button.on{background:#fff7e0;border-color:#ffb000}
+.authtabs{display:flex;gap:6px;margin-bottom:12px}.authtabs button{flex:1;justify-content:center;background:#fff;color:var(--brand)}.authtabs button.on{background:var(--brand);color:#fff}
+.auth input{font-size:16px}
+</style>
+</head>
+<body>
+<div id="app"><div class="auth"><div class="card"><p>Loading…</p></div></div></div>
+<dialog id="dlg"></dialog>
+<script src="/business/business.js"></script>
+</body>
+</html>

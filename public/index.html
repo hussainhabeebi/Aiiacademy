@@ -342,6 +342,11 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 .podium small{color:var(--mut);display:block}
 @media (max-width:1100px){.sgrid{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:720px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.podium{grid-template-columns:minmax(0,1fr)}.podium .card{order:0!important}}
+.tasksbiz{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;align-items:center;padding:32px;margin-bottom:18px;border-color:rgba(34,211,238,.3)}
+.tasksbiz h2{font-size:clamp(24px,3.4vw,34px);margin:0 0 12px}
+.tsteps{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:10px}.tsteps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;column-gap:12px;align-items:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:10px 14px;color:var(--mut)}
+.tsteps li::before{content:counter(s);grid-row:span 2;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--grad);color:#0b0614;font-weight:700}.tsteps b{color:var(--ink)}
+@media (max-width:900px){.tasksbiz{grid-template-columns:minmax(0,1fr);padding:22px}}
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"EducationalOrganization","name":"Aii Academy","legalName":"Aiingo Technologies LLP","url":"https://aiiacademy.in/","telephone":"+91 92920 04435","address":{"@type":"PostalAddress","streetAddress":"Workhaus, 1st Floor, The Souk, Swagathamad","addressLocality":"Kottakkal","postalCode":"676510","addressRegion":"Kerala","addressCountry":"IN"}}</script>
 </head>
@@ -559,6 +564,12 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <section class="view" id="v-business">
 <div class="ph"><div class="wrap"><p class="eyebrow">Aii for business</p><h1>AI automation and <span class="grad">AI-ready teams</span></h1>
 <p class="lead">For companies in Kerala and the UAE: we build the automation, train your people to run it, and connect you with learners who've done the work.</p></div></div>
+<div class="band tight"><div class="wrap">
+<div class="card tasksbiz"><div><p class="eyebrow">New · Aii Tasks · India</p><h2>Post a small job. Trained students do it. <span class="grad">Our coaches check it.</span></h2>
+<p class="mut">Bank reconciliation, bill entry, Excel clean-up, lead follow-up, a month of social posts, a cash-flow forecast and more. Done by students who have passed that exact skill in our course, checked by an Aii Academy coach before you see it. Fixed price agreed upfront; you accept the work before you pay.</p>
+<div class="ctas"><a class="btn glow" href="/business/">Post a task</a><a class="btn ghost" href="/business/?m=login">Business sign in</a></div></div>
+<ol class="tsteps"><li><b>Post</b>Pick the job and add files</li><li><b>Price</b>We confirm a fixed price</li><li><b>Work</b>A trained student does it</li><li><b>Check</b>A coach reviews; you accept</li></ol></div>
+</div></div>
 <div class="band tight"><div class="wrap grid g2" style="align-items:start">
 <div class="grid">
 <div class="card svc"><span class="i">🤖</span><div><h3>AI accounting with NextAiERP</h3><p>Bill and bank-statement reading, ledger mapping, payment reminders, GST and VAT checks and an AI Manager, synced to the software you already use, with approvals and an audit trail.</p></div></div>

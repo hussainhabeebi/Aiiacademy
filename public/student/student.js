@@ -138,13 +138,16 @@ function ring(pct, size = 54, label = "") {
 }
 
 // ---------------------------------------------------------------- shell and tabs
-const TABS = [["today", "🏠", "Today"], ["story", "🎬", "Story"], ["course", "📚", "Course"], ["me", "👤", "Profile"]];
-function tabNow() { const h = location.hash.slice(1); return TABS.some((t) => t[0] === h) ? h : "today"; }
+const TABS = [["today", "🏠", "Today"], ["story", "🎬", "Story"], ["course", "📚", "Course"], ["tasks", "💼", "Tasks"], ["me", "👤", "Profile"]];
+// Paid tasks are for students with an Indian enrolment (for now).
+const hasTasks = () => !!(D && D.enrolments.some((e) => e.region === "in"));
+const myTabs = () => TABS.filter((t) => t[0] !== "tasks" || hasTasks());
+function tabNow() { const h = location.hash.slice(1); return myTabs().some((t) => t[0] === h) ? h : "today"; }
 
 function shell() {
   app.innerHTML = `<header class="shead"><a href="#today">${STAR}<span>${esc(D.academy.name)}</span></a>
       <div class="hright"><span class="chip fire" title="Study streak"></span><span class="chip xp"></span><button class="sm" id="out">Sign out</button></div></header>
-    <nav class="tabs" aria-label="Sections">${TABS.map(([k, i, l]) => `<a href="#${k}" data-tab="${k}"><span aria-hidden="true">${i}</span>${l}</a>`).join("")}</nav>
+    <nav class="tabs" aria-label="Sections">${myTabs().map(([k, i, l]) => `<a href="#${k}" data-tab="${k}"><span aria-hidden="true">${i}</span>${l}</a>`).join("")}</nav>
     <main class="wrap" id="view"></main>
     <button class="fab" id="fab" aria-haspopup="dialog">✨ Ask Aii</button>`;
   document.getElementById("out").onclick = async () => { await api("POST", "/student/logout").catch(() => {}); login(); };
@@ -162,6 +165,7 @@ function render(opts = {}) {
   const view = document.getElementById("view");
   if (tab === "course") renderCourse(view, opts);
   else if (tab === "story") renderStory(view);
+  else if (tab === "tasks") renderTasks(view);
   else if (tab === "me") renderMe(view);
   else renderToday(view);
   if (!opts.keepScroll && !opts.week && !opts.module) scrollTo(0, 0);
@@ -1233,6 +1237,77 @@ function bindAbout(view) {
     try { await api("POST", "/student/settings", { about }); D.student.about = about; toast("Saved: your examples will fit your life"); } catch (x) { toast(x.message); }
   };
   view.querySelector("#abtry")?.addEventListener("click", () => { aiCtx = null; openAii("Make it about me: using my job, town and the business I know, explain one key idea from this week of my course with an example from my own life."); });
+}
+
+// ---------------------------------------------------------------- Aii Tasks: real paid tasks from businesses (India only)
+const inr = (n) => "₹" + Math.round(Number(n || 0)).toLocaleString("en-IN");
+const TSTAT = { assigned: "Working on it", review: "Coach is checking", delivered: "With the business", changes: "Changes requested", done: "Accepted", cancelled: "Cancelled" };
+const readFile = (file) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => bad(new Error("Couldn't read the file")); r.readAsDataURL(file); });
+async function renderTasks(view) {
+  view.innerHTML = '<div class="card"><p class="mut">Loading tasks…</p></div>';
+  let T;
+  try { T = await api("GET", "/student/tasks"); } catch (x) { view.innerHTML = `<div class="card">${esc(x.message)}</div>`; return; }
+  if (!T.india) { view.innerHTML = `<div class="card"><h2>💼 Paid tasks</h2><p>Paid tasks from businesses are open to students in India for now.</p></div>`; return; }
+  const active = T.mine.filter((t) => ["assigned", "review", "delivered", "changes"].includes(t.status));
+  const past = T.mine.filter((t) => ["done", "cancelled"].includes(t.status));
+  const ready = T.open.filter((t) => t.eligible), later = T.open.filter((t) => !t.eligible);
+  const tplOf = (k) => T.templates.find((x) => x.key === k) || { icon: "📌", ask: [] };
+  const mineCard = (t) => { const tpl = tplOf(t.template);
+    return `<section class="card ptask" data-t="${t.id}"><div class="spread"><p class="eyebrow" style="margin:0">${tpl.icon} ${esc(t.business)}${t.city ? ` · ${esc(t.city)}` : ""}</p><span class="tag ${t.status === "changes" ? "live" : ""}">${esc(TSTAT[t.status] || t.status)}</span></div>
+      <h2>${esc(t.title)}</h2><p class="small"><b>Your payout: ${inr(t.payout)}</b>${t.deadline ? ` · needed by ${esc(t.deadline)}` : ""}</p>
+      <details${["assigned", "changes"].includes(t.status) ? " open" : ""}><summary class="small">The brief</summary><p style="white-space:pre-wrap">${esc(t.brief)}</p>${tpl.ask.map(([k, q]) => (t.answers[k] ? `<p class="small"><span class="mut">${esc(q)}</span> ${esc(t.answers[k])}</p>` : "")).join("")}</details>
+      ${t.files.length ? `<ul class="tfiles">${t.files.map((f) => `<li><span>${f.who === "business" ? "📎 From the business" : "📤 Your upload"}: ${esc(f.name)}</span><a href="/api/tasks/files/${f.id}">Download</a></li>`).join("")}</ul>` : ""}
+      ${t.notes.length ? `<div class="tnotes">${t.notes.map((n) => `<p><b>${esc(n.author)}:</b> ${esc(n.body)}</p>`).join("")}</div>` : ""}
+      ${t.status === "done" ? `<p class="reveal">${t.rating ? `${"★".repeat(t.rating)} from the business${t.review ? `: “${esc(t.review)}”` : ""}<br>` : ""}${t.paid_at ? `✅ Paid ${inr(t.payout)} on ${esc(t.paid_at)} by ${esc(t.paid_method)} · ref ${esc(t.paid_ref)}` : "⏳ Payout pending: the academy pays by UPI or bank and records it here."}</p>` : ""}
+      ${["assigned", "changes"].includes(t.status) ? `<div class="rowb"><label class="btn ghost sm" style="cursor:pointer">📤 Upload work<input type="file" multiple hidden data-up></label><button class="sm" data-submit>Submit for coach check</button><button class="ghost sm" data-msg>💬 Ask a question</button>${t.status === "assigned" ? '<button class="ghost sm" data-drop>Give it back</button>' : ""}</div>` : ""}
+      ${["review", "delivered"].includes(t.status) ? '<div class="rowb"><button class="ghost sm" data-msg>💬 Message</button></div>' : ""}</section>`; };
+  const openCard = (t) => { const tpl = tplOf(t.template);
+    return `<section class="card ptask${t.eligible ? "" : " dim"}" data-o="${t.id}"><p class="eyebrow">${tpl.icon} ${esc(t.business)}${t.city ? ` · ${esc(t.city)}` : ""}</p><h2>${esc(t.title)}</h2>
+      <p class="small"><b>Payout ${inr(t.payout)}</b>${t.deadline ? ` · needed by ${esc(t.deadline)}` : ""}</p><p class="small">${esc(t.brief.length > 220 ? t.brief.slice(0, 220) + "…" : t.brief)}</p>
+      ${t.eligible ? '<button data-take>Take this task</button>' : `<p class="small mut">🔒 ${esc(t.why)}</p>`}</section>`; };
+  view.innerHTML = `<section class="card earn"><div class="spread"><div><p class="eyebrow">💼 Aii Tasks · paid work</p><h2 style="margin:0">${inr(T.earned)} earned</h2><p class="small mut">${inr(T.paid)} paid out so far</p></div></div>
+      <form id="upi" class="rowb"><label class="small" for="upiin"><b>Your UPI ID for payouts</b></label><input id="upiin" value="${esc(T.upi)}" placeholder="name@okbank" maxlength="60" style="flex:1;min-width:180px"><button class="ghost sm">Save</button></form>
+      <p class="small mut" style="margin:8px 0 0">Real tasks from businesses. Take one that matches what you've learned, upload your work, and a coach checks it before the business sees it. You're paid after the business accepts it. Keep their files private: don't share or reuse them.</p></section>
+    ${active.length ? `<h2>My tasks</h2>${active.map(mineCard).join("")}` : ""}
+    <h2>Open tasks${ready.length ? ` · ${ready.length} for you` : ""}</h2>
+    ${ready.map(openCard).join("") || `<div class="card"><p class="small mut">${T.open.length ? "No open task matches your finished weeks yet. Keep going: each finished week unlocks more kinds of task." : "No open tasks right now. New ones appear here when businesses post them."}</p></div>`}
+    ${later.length ? `<details class="card"><summary><b>Unlock later (${later.length})</b></summary>${later.map(openCard).join("")}</details>` : ""}
+    ${past.length ? `<details class="card"><summary><b>Finished (${past.length})</b></summary>${past.map(mineCard).join("")}</details>` : ""}
+    <div class="card"><h2>Kinds of task you can unlock</h2><ul class="small">${T.templates.map((t) => `<li>${t.icon} <b>${esc(t.title)}</b>: ${esc(t.courseName)}, finish week ${t.week}</li>`).join("")}</ul></div>`;
+  const reload = () => renderTasks(view);
+  view.querySelector("#upi").onsubmit = async (e) => { e.preventDefault(); try { await api("POST", "/student/upi", { upi: view.querySelector("#upiin").value.trim() }); toast("UPI ID saved"); } catch (x) { toast(x.message); } };
+  view.querySelectorAll("[data-o] [data-take]").forEach((b) => (b.onclick = async () => {
+    const id = b.closest("[data-o]").dataset.o;
+    if (!confirm(`Take this task? You can hold ${T.activeLimit} at a time. Do it well and on time: the business is real.`)) return;
+    b.disabled = true;
+    try { await api("POST", `/student/tasks/${id}/take`); toast("It's yours. Read the brief and download the files."); reload(); } catch (x) { toast(x.message); b.disabled = false; reload(); }
+  }));
+  view.querySelectorAll("[data-t]").forEach((box) => {
+    const id = box.dataset.t, q = (s) => box.querySelector(s);
+    q("[data-up]")?.addEventListener("change", async (e) => {
+      try {
+        for (const f of e.target.files) {
+          if (f.size > 1024 * 1024) throw new Error(`${f.name} is over 1 MB. Zip it or split it.`);
+          await api("POST", `/student/tasks/${id}/files`, { name: f.name, type: f.type, data: await readFile(f) });
+        }
+        toast("Uploaded"); reload();
+      } catch (x) { toast(x.message); }
+    });
+    q("[data-submit]")?.addEventListener("click", async () => {
+      const note = prompt("A note for the coach (optional): what you did, anything to check");
+      if (note === null) return;
+      try { await api("POST", `/student/tasks/${id}/submit`, { note }); toast("Sent for the coach check"); reload(); } catch (x) { toast(x.message); }
+    });
+    q("[data-msg]")?.addEventListener("click", async () => {
+      const body = prompt("Your message (the academy team and the business see it)");
+      if (!body || !body.trim()) return;
+      try { await api("POST", `/student/tasks/${id}/note`, { body }); reload(); } catch (x) { toast(x.message); }
+    });
+    q("[data-drop]")?.addEventListener("click", async () => {
+      if (!confirm("Give this task back? Your uploads are removed and another student can take it.")) return;
+      try { await api("POST", `/student/tasks/${id}/drop`); reload(); } catch (x) { toast(x.message); }
+    });
+  });
 }
 
 // ---------------------------------------------------------------- sign in

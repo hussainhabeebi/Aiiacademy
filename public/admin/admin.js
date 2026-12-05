@@ -145,6 +145,7 @@ const NAV = [
   ["Overview", [["dashboard", "Dashboard"]]],
   ["Learners", [["students", "Students", "pending"], ["enrolments", "Enrolments & fees"], ["batches", "Batches"]]],
   ["Learning", [["courses", "Courses"], ["learning", "Learning insights"]]],
+  ["Aii Tasks", [["tasks", "Paid tasks", "tasks"], ["businesses", "Businesses"]]],
   ["Platform", [["ai", "AI & tokens", null, true], ["staff", "Staff", null, true], ["settings", "Settings"], ["audit", "Activity log", null, true]]],
 ];
 function shell(active, content) {
@@ -548,7 +549,7 @@ pages.settings = async () => {
   const [d, mail] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/mail")]);
   S.settings = d.settings;
   const s = d.settings;
-  const f = [["academy_name", "Academy name"], ["tagline", "Tagline"], ["domain", "Website domain"], ["whatsapp", "WhatsApp number"], ["support_email", "Support email"], ["gst_rate", "GST rate % (India)"], ["vat_rate", "VAT rate % (UAE)"]];
+  const f = [["academy_name", "Academy name"], ["tagline", "Tagline"], ["domain", "Website domain"], ["whatsapp", "WhatsApp number"], ["support_email", "Support email"], ["gst_rate", "GST rate % (India)"], ["vat_rate", "VAT rate % (UAE)"], ["tasks_share", "Aii Tasks: academy share % of each task"]];
   const m = shell("settings", `<div class="top"><h1>Settings</h1></div>
     <form class="card" id="sf"><h2>Academy</h2><div class="grid g2" style="gap:0 14px">${f.map(([k, l]) => `<div><label for="st_${k}">${l}</label><input id="st_${k}" name="${k}" value="${esc(s[k])}"${canEdit() ? "" : " disabled"}></div>`).join("")}</div>
     <p class="hint">The public website still has its own copy of the WhatsApp number and prices. Change both until the site reads them from here.</p>
@@ -634,6 +635,106 @@ pages.audit = async () => {
 };
 
 // ------------------------------------------------------------ routing
+// ------------------------------------------------------------ Aii Tasks (paid tasks from businesses, India only)
+const TASK_LABEL = { posted: "New: set price", open: "Open to students", assigned: "Student working", review: "Needs coach review", delivered: "With the business", changes: "Changes requested", done: "Done", cancelled: "Cancelled" };
+const taskPill = (s) => pill(s === "done" ? "ok" : s === "cancelled" ? "cancelled" : ["posted", "review"].includes(s) ? "pending" : "", TASK_LABEL[s] || s);
+const inr = (n) => cur("in", n);
+pages.tasks = async (q) => {
+  const status = q.get("status") || "";
+  const d = await api("GET", `/admin/tasks?status=${encodeURIComponent(status)}`);
+  const n = (s) => (d.counts.find((c) => c.status === s) || { n: 0 }).n;
+  const tabs = [["", "All"], ["posted", `New (${n("posted")})`], ["review", `To review (${n("review")})`], ["open", "Open"], ["assigned", "In progress"], ["delivered", "With business"], ["done", "Done"], ["cancelled", "Cancelled"]];
+  const m = shell("tasks", `<div class="top"><h1>Aii Tasks</h1><a class="btn ghost" href="/business/" target="_blank" rel="noopener">Open business portal</a></div>
+    <p class="mut small">Businesses post small paid jobs; you set the price and open them; trained students (India) take them; a coach reviews the work before it goes to the business. Money moves outside the app: invoice the business, pay the student by UPI or bank, then record both here. Academy share: <b>${d.share}%</b> (Settings).</p>
+    <div class="grid g3"><div class="card stat"><span>To pay students</span><b>${inr(d.owed.owed)}</b><span>${d.owed.n} accepted task${d.owed.n === 1 ? "" : "s"} not paid out</span></div>
+      <div class="card stat"><span>To collect from businesses</span><b>${inr(d.unbilled.due)}</b><span>${d.unbilled.n} delivered task${d.unbilled.n === 1 ? "" : "s"} not marked paid</span></div>
+      <div class="card stat"><span>Needs you</span><b>${n("posted") + n("review")}</b><span>${n("posted")} to price · ${n("review")} to review</span></div></div>
+    <div class="filters"><div class="tabs" role="group" aria-label="Filter by status">${tabs.map(([v, l]) => `<button class="${status === v ? "on" : ""}" data-st="${v}">${l}</button>`).join("")}</div></div>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Task</th><th>Business</th><th>Student</th><th class="right">Price</th><th class="right">Payout</th><th>Status</th><th>Money</th></tr></thead><tbody>
+    ${d.tasks.map((t) => `<tr class="click" data-id="${t.id}" tabindex="0"><td>${t.id}</td><td><b>${esc(t.title)}</b><div class="small mut">${day(t.created_at)}${t.deadline ? ` · due ${day(t.deadline)}` : ""}</div></td><td>${esc(t.business)}<div class="small mut">${esc(t.city || "")}</div></td><td>${esc(t.student || "—")}</td>
+      <td class="right nw">${t.status === "posted" ? '<span class="mut">—</span>' : inr(t.price)}</td><td class="right nw">${t.status === "posted" ? '<span class="mut">—</span>' : inr(t.payout)}</td><td>${taskPill(t.status)}${t.rating ? ` <span class="small">${"★".repeat(t.rating)}</span>` : ""}</td>
+      <td class="small nw">${t.biz_paid_at ? "✓ Business paid" : ["delivered", "done"].includes(t.status) ? "Collect" : ""}<br>${t.paid_at ? "✓ Student paid" : t.status === "done" ? "<b>Pay student</b>" : ""}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">No tasks yet. Share the business portal link (/business/) with your clients.</td></tr>'}
+    </tbody></table></div>`);
+  m.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => (location.hash = `#/tasks?status=${b.dataset.st}`)));
+  m.querySelectorAll("tr.click").forEach((r) => { const go = () => (location.hash = `#/task/${r.dataset.id}`); r.onclick = go; r.onkeydown = (e) => { if (e.key === "Enter") go(); }; });
+};
+pages.task = async (q, id) => {
+  const d = await api("GET", `/admin/tasks/${id}`);
+  const t = d.task, tpl = d.template || { title: t.template, ask: [], price: [0, 0], courseName: "", week: "" };
+  const closed = ["done", "cancelled"].includes(t.status);
+  const m = shell("tasks", `<div class="top"><h1>#${t.id} · ${esc(t.title)}</h1><a class="btn ghost" href="#/tasks">← All tasks</a></div>
+    <div class="grid g2" style="align-items:start"><div>
+    <div class="card"><p>${taskPill(t.status)} <span class="small mut">posted ${when(t.created_at)}</span></p>
+      <table><tbody>
+        <tr><td>Type</td><td>${esc(tpl.title)}<div class="small mut">Needs ${esc(tpl.courseName)}, week ${esc(tpl.week)} finished · guide ${inr(tpl.price[0])}–${inr(tpl.price[1])}</div></td></tr>
+        ${tpl.ask.map(([k, qq]) => `<tr><td>${esc(qq)}</td><td>${esc(t.answers[k] || "—")}</td></tr>`).join("")}
+        <tr><td>Needed by</td><td>${t.deadline ? day(t.deadline) : "—"}</td></tr>
+        <tr><td>Price / payout</td><td><b>${inr(t.price)}</b> / <b>${inr(t.payout)}</b> to the student</td></tr>
+      </tbody></table>
+      <p style="white-space:pre-wrap;background:var(--soft);padding:10px 12px;border-radius:10px">${esc(t.brief)}</p>
+      ${canEdit() && !closed ? `<button class="ghost sm" id="edit">Edit title, brief, price, payout</button>` : ""}</div>
+    <div class="card"><h2>Files</h2>${t.files.length ? `<ul>${t.files.map((f) => `<li>${f.who === "business" ? "📎 Business" : "🎓 Student"}: <a href="/api/tasks/files/${f.id}">${esc(f.name)}</a> <span class="small mut">${Math.ceil(f.size / 1024)} KB · ${when(f.at)}</span></li>`).join("")}</ul>` : '<p class="mut small">No files.</p>'}</div>
+    <div class="card"><h2>Messages</h2>${t.notes.map((n) => `<p style="margin:0 0 8px"><b>${esc(n.who === "coach" ? `Coach ${n.author}` : n.who === "business" ? `Business · ${n.author}` : `Student · ${n.author}`)}:</b> ${esc(n.body)} <span class="small mut">${when(n.at)}</span></p>`).join("") || '<p class="mut small">No messages.</p>'}
+      ${closed ? "" : `<form id="nf" class="row"><input id="nt" placeholder="Message to the business and student" maxlength="2000" required><button>Send</button></form>`}</div>
+    </div><div>
+    ${t.status === "posted" && canEdit() ? `<div class="card" style="border-color:var(--brand)"><h2>1 · Set the price and open it</h2><p class="small mut">Confirm the price with the business (phone or WhatsApp), then open it to eligible students or assign one directly.</p>
+      <form id="of" class="grid g2" style="gap:0 14px"><div><label for="o_p">Price to business (₹)</label><input id="o_p" type="number" min="1" step="1" required value="${t.price || tpl.price[0]}"></div>
+      <div><label for="o_s">Student payout (₹)</label><input id="o_s" type="number" min="1" step="1" value="${Math.round((t.price || tpl.price[0]) * (100 - d.share) / 100)}"><div class="hint">${100 - d.share}% by default</div></div>
+      <div style="grid-column:1/-1"><button>Save price and open to students</button></div></form></div>` : ""}
+    ${t.status === "review" ? `<div class="card" style="border-color:var(--brand)"><h2>Coach review</h2><p class="small mut">Open the student's files. Approve to send them to the business, or send back with what to fix.</p>
+      <textarea id="rv" rows="3" placeholder="Note (required when sending back; optional when approving: shown to the business)"></textarea>
+      <div class="row" style="margin-top:8px"><button id="ok">✓ Approve and deliver</button><button class="ghost" id="back">Send back to the student</button></div></div>` : ""}
+    <div class="card"><h2>Student</h2>${t.student ? `<p><b>${esc(t.student)}</b><br><span class="small">${esc(t.student_email)} · ${esc(t.student_phone || "")}</span><br><span class="small">UPI: ${t.student_upi ? `<b>${esc(t.student_upi)}</b>` : '<span style="color:var(--bad)">not added yet</span>'}</span></p>` : '<p class="mut small">Nobody yet.</p>'}
+      ${canEdit() && ["posted", "open", "assigned"].includes(t.status) ? `<form id="af"><label for="a_s">${t.student ? "Reassign to" : "Assign to"}</label><select id="a_s">${d.eligible.map((s) => `<option value="${s.id}">${esc(s.name)} ${s.ok ? "✓ ready" : `· ${esc(s.why)}`}</option>`).join("") || "<option value=''>No students in this course (India)</option>"}</select>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="a_o" style="width:18px;min-height:18px"> Assign anyway, even if not ready</label><button class="ghost" style="margin-top:8px">Assign</button></form>` : ""}</div>
+    <div class="card"><h2>Business</h2><p><b>${esc(t.business)}</b>${t.city ? `, ${esc(t.city)}` : ""}<br><span class="small">${esc(t.contact)} · ${esc(t.biz_phone)} · ${esc(t.biz_email)}${t.gstin ? ` · GSTIN ${esc(t.gstin)}` : ""}</span></p>
+      ${t.rating ? `<p>Rating: ${"★".repeat(t.rating)}${t.review ? ` “${esc(t.review)}”` : ""}</p>` : ""}</div>
+    <div class="card"><h2>Money</h2>
+      <p>Business → academy: ${t.biz_paid_at ? `✓ ${inr(t.price)} received ${day(t.biz_paid_at)}${t.biz_paid_ref ? ` · ${esc(t.biz_paid_ref)}` : ""}` : `<b>${inr(t.price)}</b> not marked received`}</p>
+      ${canEdit() && !t.biz_paid_at && !["posted", "cancelled"].includes(t.status) ? '<button class="ghost sm" id="bp">Record business payment</button>' : ""}
+      <p style="margin-top:14px">Academy → student: ${t.paid_at ? `✓ ${inr(t.payout)} paid ${day(t.paid_at)} by ${esc(t.paid_method)} · ${esc(t.paid_ref)}` : t.status === "done" ? `<b>${inr(t.payout)}</b> to pay${t.student_upi ? ` to UPI ${esc(t.student_upi)}` : ""}` : `${inr(t.payout)} after the business accepts`}</p>
+      ${canEdit() && t.status === "done" && !t.paid_at ? '<button id="sp">Record payout to student</button>' : ""}</div>
+    ${canEdit() && !closed ? '<button class="danger sm" id="cx">Cancel task</button>' : ""}
+    </div></div>`);
+  const reload = () => pages.task(q, id);
+  const $ = (s) => m.querySelector(s);
+  $("#edit")?.addEventListener("click", () => formDialog({ title: `Edit task #${t.id}`, fields: [
+    { name: "title", label: "Title", value: t.title, required: true }, { name: "deadline", label: "Needed by", type: "date", value: t.deadline || "" },
+    { name: "price", label: "Price to business (₹)", type: "number", value: t.price, required: true }, { name: "payout", label: "Student payout (₹)", type: "number", value: t.payout },
+    { name: "brief", label: "Brief", type: "textarea", value: t.brief, required: true }],
+    onSubmit: async (v) => { await api("PUT", `/admin/tasks/${t.id}`, v); toast("Saved"); reload(); } }));
+  $("#o_p")?.addEventListener("input", () => { $("#o_s").value = Math.round((Number($("#o_p").value) || 0) * (100 - d.share) / 100); });
+  $("#of")?.addEventListener("submit", guard(async (e) => {
+    e.preventDefault();
+    await api("PUT", `/admin/tasks/${t.id}`, { title: t.title, brief: t.brief, deadline: t.deadline || "", price: $("#o_p").value, payout: $("#o_s").value });
+    await api("POST", `/admin/tasks/${t.id}/open`); toast("Open to students"); reload();
+  }));
+  $("#ok")?.addEventListener("click", guard(async () => { await api("POST", `/admin/tasks/${t.id}/review`, { approve: true, note: $("#rv").value.trim() }); toast("Delivered to the business"); reload(); }));
+  $("#back")?.addEventListener("click", guard(async () => { await api("POST", `/admin/tasks/${t.id}/review`, { approve: false, note: $("#rv").value.trim() }); toast("Sent back to the student"); reload(); }));
+  $("#af")?.addEventListener("submit", guard(async (e) => { e.preventDefault(); await api("POST", `/admin/tasks/${t.id}/assign`, { student_id: $("#a_s").value, override: $("#a_o").checked }); toast("Assigned"); reload(); }));
+  $("#nf")?.addEventListener("submit", guard(async (e) => { e.preventDefault(); await api("POST", `/admin/tasks/${t.id}/note`, { body: $("#nt").value }); reload(); }));
+  $("#bp")?.addEventListener("click", () => formDialog({ title: "Payment received from the business", fields: [
+    { name: "paid_on", label: "Date received", type: "date", value: new Date().toISOString().slice(0, 10), required: true }, { name: "reference", label: "UPI / bank / invoice reference" }],
+    submitLabel: "Record", onSubmit: async (v) => { await api("POST", `/admin/tasks/${t.id}/business-paid`, v); toast("Recorded"); reload(); } }));
+  $("#sp")?.addEventListener("click", () => formDialog({ title: `Pay ${t.student}: ${inr(t.payout)}`,
+    intro: `<p class="small mut">Send the money first (UPI ${esc(t.student_upi || "not added")}), then record it here. The student sees it in their Tasks tab.</p>`,
+    fields: [{ name: "method", label: "Method", type: "select", options: [["upi", "UPI"], ["bank", "Bank transfer"], ["cash", "Cash"], ["other", "Other"]] },
+      { name: "paid_on", label: "Date paid", type: "date", value: new Date().toISOString().slice(0, 10), required: true }, { name: "reference", label: "Transaction reference", required: true, placeholder: "UPI ref no." }],
+    submitLabel: "Record payout", onSubmit: async (v) => { await api("POST", `/admin/tasks/${t.id}/payout`, v); toast("Payout recorded"); reload(); } }));
+  $("#cx")?.addEventListener("click", () => confirmDialog("Cancel this task?", "The business and student will see it as cancelled.", "Cancel task", async () => { await api("POST", `/admin/tasks/${t.id}/cancel`); toast("Cancelled"); reload(); }));
+};
+pages.businesses = async () => {
+  const d = await api("GET", "/admin/businesses");
+  const m = shell("businesses", `<div class="top"><h1>Businesses</h1><a class="btn ghost" href="/business/" target="_blank" rel="noopener">Business portal</a></div>
+    <p class="small mut">Businesses sign up themselves at <b>/business/</b>. Their tasks wait for you to price and open them.</p>
+    <div class="tablewrap"><table><thead><tr><th>Business</th><th>Contact</th><th>Tasks</th><th class="right">Billed (done)</th><th>Status</th><th>Joined</th><th></th></tr></thead><tbody>
+    ${d.businesses.map((b, i) => `<tr><td><b>${esc(b.name)}</b><div class="small mut">${esc(b.city || "")}${b.gstin ? ` · ${esc(b.gstin)}` : ""}</div></td><td>${esc(b.contact)}<div class="small mut">${esc(b.phone)} · ${esc(b.email)}</div></td><td>${b.tasks}</td><td class="right">${inr(b.billed)}</td><td>${pill(b.status)}</td><td class="nw">${day(b.created_at)}</td>
+      <td class="nw">${canEdit() ? `<button class="sm ghost" data-pw="${i}">New password</button> <button class="sm ghost" data-st="${i}">${b.status === "active" ? "Block" : "Unblock"}</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="7" class="mut">No businesses yet.</td></tr>'}
+    </tbody></table></div>`);
+  m.querySelectorAll("[data-pw]").forEach((x) => (x.onclick = guard(async () => { const b = d.businesses[x.dataset.pw]; const r = await api("POST", `/admin/businesses/${b.id}/password`); alert(`New password for ${b.name}:\n\n${r.password}\n\nSend it to ${b.contact} on WhatsApp. They sign in at ${location.origin}/business/`); })));
+  m.querySelectorAll("[data-st]").forEach((x) => (x.onclick = guard(async () => { const b = d.businesses[x.dataset.st]; await api("PUT", `/admin/businesses/${b.id}`, { status: b.status === "active" ? "blocked" : "active" }); pages.businesses(); })));
+};
+
 async function route() {
   if (!S.me) return;
   const h = location.hash.replace(/^#\/?/, "") || "dashboard";

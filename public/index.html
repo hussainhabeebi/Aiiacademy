@@ -347,6 +347,11 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 .tsteps{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:10px}.tsteps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;column-gap:12px;align-items:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:10px 14px;color:var(--mut)}
 .tsteps li::before{content:counter(s);grid-row:span 2;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--grad);color:#0b0614;font-weight:700}.tsteps b{color:var(--ink)}
 @media (max-width:900px){.tasksbiz{grid-template-columns:minmax(0,1fr);padding:22px}}
+.tsplit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.tsplit .card{padding:28px}.tsplit .e{font-size:30px;display:block;margin-bottom:10px}.tsplit h3{font-size:22px;margin:0 0 8px}
+.tsplit .tsteps{margin:16px 0}.tsplit .ctas{margin-top:18px}
+.tperks{list-style:none;padding:0;margin:16px 0;display:grid;gap:8px}.tperks li{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.tchips{display:flex;flex-wrap:wrap;gap:8px}.tchips span{border:1px solid var(--line2);border-radius:999px;padding:6px 12px;font-size:14px;color:var(--mut);background:rgba(255,255,255,.03)}
+@media (max-width:900px){.tsplit{grid-template-columns:minmax(0,1fr)}}
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"EducationalOrganization","name":"Aii Academy","legalName":"Aiingo Technologies LLP","url":"https://aiiacademy.in/","telephone":"+91 92920 04435","address":{"@type":"PostalAddress","streetAddress":"Workhaus, 1st Floor, The Souk, Swagathamad","addressLocality":"Kottakkal","postalCode":"676510","addressRegion":"Kerala","addressCountry":"IN"}}</script>
 </head>
@@ -459,6 +464,20 @@ footer .copy{grid-column:1/-1;padding-top:22px;border-top:1px solid var(--line);
 <div class="card spot rv d1"><span class="e">📘</span><h3>Worked, then faded</h3><p>See one solved, do one half-done, then do it yourself.</p></div>
 <div class="card spot w2 rv d2"><span class="e">🎓</span><h3>“Let me teach you”</h3><p>Explain a topic and Aii plays a confused beginner, then tells you what you got right and what you missed. The fastest way to find out if you really understand.</p></div>
 </div>
+</div></div>
+
+<div class="band" id="aiitasks" style="padding-top:0"><div class="wrap">
+<div class="head"><div><p class="eyebrow rv">New · Aii Tasks · India</p><h2 class="rv d1">Real paid work,<br><span class="grad">while you learn.</span></h2></div><p class="rv d2">Businesses post small jobs. Students who have passed that exact skill do them. An Aii Academy coach checks every job before it's delivered.</p></div>
+<div class="tsplit">
+<div class="card spot rv"><span class="e">🏪</span><h3>For businesses</h3><p class="mut">Get bank reconciliation, bill entry, Excel clean-up, lead follow-up, social posts or a cash-flow forecast done, without hiring. A fixed price agreed upfront, and you accept the work before you pay.</p>
+<ol class="tsteps"><li><b>Post</b>Pick the job and add files</li><li><b>Price</b>We confirm a fixed price</li><li><b>Work</b>A trained student does it</li><li><b>Check</b>A coach reviews; you accept</li></ol>
+<div class="ctas"><a class="btn glow" href="/business/">Post a task</a><a class="btn ghost" href="/business/?m=login">Business sign in</a></div></div>
+<div class="card spot rv d1"><span class="e">🎓</span><h3>For students</h3><p class="mut">Every week you finish unlocks new kinds of paid task. Take a real job, upload your work, get coach feedback, and get paid by UPI once the business accepts it. Your first work history, with ratings from real businesses.</p>
+<ul class="tperks"><li>✅ Unlocked by the skills you've proven in the course</li><li>🧑‍🏫 A coach checks your work before the client sees it</li><li>💸 Paid by UPI after the business accepts</li><li>⭐ Ratings you can show in interviews</li></ul>
+<div class="ctas"><a class="btn" href="#courses">See the courses</a><a class="btn ghost" href="/student/#tasks">Student sign in</a></div></div>
+</div>
+<p class="small mut rv" style="margin:18px 0 8px">Kinds of task businesses can post:</p>
+<div class="tchips rv" id="tchips"></div>
 </div></div>
 
 <div class="band" style="padding-top:0"><div class="wrap">

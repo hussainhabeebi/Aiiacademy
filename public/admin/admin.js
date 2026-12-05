@@ -34,6 +34,17 @@ function toast(msg, err) {
   document.body.appendChild(t);
   setTimeout(() => t.remove(), err ? 6000 : 3000);
 }
+// Phone number for wa.me links: digits with the country code. Numbers saved without one get +91,
+// or +971 for UAE students (UAE mobiles are 9 digits starting with 5, or 05... locally).
+function waNum(phone, country) {
+  let d = String(phone || "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  const uae = /uae|emirates/i.test(country || "");
+  if (d.startsWith("0")) d = (uae ? "971" : "91") + d.replace(/^0+/, "");
+  else if (d.length === 9 && d.startsWith("5")) d = "971" + d;
+  else if (d.length === 10) d = (uae && d.startsWith("5") ? "971" : "91") + d;
+  return d.length >= 11 ? d : "";
+}
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 
 // Generic form dialog. fields: {name,label,type,options,value,hint,required,full,placeholder}
@@ -261,7 +272,7 @@ function payStatus(e) {
 pages.student = async (q, id) => {
   const [d, lk] = await Promise.all([api("GET", `/admin/students/${id}`), loadLookups()]);
   const s = d.student;
-  const wa = (s.phone || "").replace(/[^\d]/g, "");
+  const wa = waNum(s.phone, s.country);
   const m = shell("students", `<div class="top"><div><a href="#/students" class="small">← Students</a><h1 style="margin-top:6px">${esc(s.name)} ${pill(s.status)}</h1></div>
     <div class="row">${canEdit() ? `<button class="ghost" id="edit">Edit details</button>` : ""}${wa ? `<a class="btn ghost" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div></div>
     <div class="grid g2" style="align-items:start">
@@ -572,7 +583,7 @@ pages.learning = async (q) => {
   const needs = d.students.filter((x) => x.flags.length);
   const pct = (n) => (n === null || n === undefined ? "—" : `${n}%`);
   const bar = (n) => `<div style="background:#eee8f7;border-radius:99px;height:8px;width:90px;display:inline-block;vertical-align:middle"><div style="height:8px;border-radius:99px;width:${Math.min(100, n || 0)}%;background:${(n || 0) >= 70 ? "#1f7a3a" : (n || 0) >= 40 ? "#c98a00" : "#b3261e"}"></div></div>`;
-  const row = (x) => { const wa = (x.phone || "").replace(/[^\d]/g, ""); return `<tr class="click" data-st="${x.id}"><td>${esc(x.name)}<div class="small mut">${esc(x.batch || "No batch")} · ${esc(x.status)}</div></td>
+  const row = (x) => { const wa = waNum(x.phone, x.country); return `<tr class="click" data-st="${x.id}"><td>${esc(x.name)}<div class="small mut">${esc(x.batch || "No batch")} · ${esc(x.status)}</div></td>
     <td>${x.flags.map((f) => pill("bad", f)).join(" ") || pill("ok", "On track")}</td>
     <td class="nw">${x.lessons}/${x.totalLessons}</td><td class="nw">${pct(x.avgScore)}</td><td class="nw">${bar(x.mastery)} ${x.mastery}%</td>
     <td class="nw">🔥 ${x.streak}<div class="small mut">${x.last ? `last ${esc(x.last)}` : "never"}</div></td><td class="nw">${x.xp}</td>

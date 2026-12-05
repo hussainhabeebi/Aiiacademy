@@ -273,7 +273,8 @@ pages.student = async (q, id) => {
       <div class="card"><h2>Portal access</h2>
         <p class="small mut">${s.status === "active" ? `Active. Last login ${when(s.last_login)}.` : s.status === "pending" ? "Not approved yet. Give access once the fee is confirmed (or earlier if you allow)." : `Access is ${esc(s.status)}.`}</p>
         ${canEdit() ? `<div class="row">
-          <button id="access">${s.has_password ? "Reset password" : "Give portal access"}</button>
+          ${s.status === "active" ? '<button id="link">Send login link</button>' : ""}
+          <button id="access" class="${s.status === "active" ? "ghost" : ""}">${s.has_password ? "Reset password" : "Give portal access"}</button>
           ${s.status === "active" ? '<button class="danger" data-status="suspended">Suspend</button><button class="ghost" data-status="completed">Mark completed</button>' : ""}
           ${(s.status === "suspended" || s.status === "completed") && s.has_password ? '<button class="ghost" data-status="active">Reactivate</button>' : ""}
         </div>` : ""}</div>
@@ -294,6 +295,12 @@ pages.student = async (q, id) => {
   m.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => paymentForm(d.enrolments[b.dataset.pay])));
   m.querySelectorAll("[data-delpay]").forEach((b) => (b.onclick = () => confirmDialog("Delete payment?", "This removes the payment record. The activity log keeps a note of it.", "Delete", async () => { await api("DELETE", `/admin/payments/${b.dataset.delpay}`); toast("Payment deleted"); route(); })));
   m.querySelectorAll("[data-status]").forEach((b) => (b.onclick = guard(async () => { await api("POST", `/admin/students/${s.id}/status`, { status: b.dataset.status }); toast("Status updated"); route(); })));
+  if (m.querySelector("#link")) m.querySelector("#link").onclick = guard(async () => {
+    const r = await api("POST", `/admin/students/${s.id}/link`);
+    const msg = `Hi ${s.name.split(" ")[0]}, here's your Aii Academy login link. Tap it to sign in (works once, for ${r.days} days):\n${r.link}`;
+    secretDialog("Login link ready", `<p>Send this to the student. One tap signs them in; it works once and expires in ${r.days} days. Their password doesn't change.</p><div class="secret">${esc(r.link)}</div>
+      <div class="row" style="margin-top:12px"><button class="ghost" data-copy="${esc(msg)}">Copy message</button>${wa ? `<a class="btn" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : ""}</div>`);
+  });
   m.querySelector("#access").onclick = () => formDialog({
     title: s.has_password ? "Reset portal password" : "Give portal access",
     intro: `<p class="small mut">This activates ${esc(s.name)}'s student login. Leave the password empty to generate one. You'll see it once, to send on WhatsApp.</p>`,
@@ -301,8 +308,8 @@ pages.student = async (q, id) => {
     submitLabel: s.has_password ? "Reset password" : "Give access",
     onSubmit: async (v) => {
       const r = await api("POST", `/admin/students/${s.id}/access`, v.password ? v : {});
-      const msg = `Hi ${s.name.split(" ")[0]}, your Aii Academy portal is ready.\nLogin: ${location.origin}/student/\nEmail: ${r.email}\nPassword: ${r.password}\nPlease change your password after signing in.`;
-      setTimeout(() => secretDialog("Access ready", `<p>Share these details with the student. The password is not shown again.</p><p class="small mut">Login page</p><div class="secret">${esc(location.origin)}/student/</div><p class="small mut">Email</p><div class="secret">${esc(r.email)}</div><p class="small mut">Password</p><div class="secret">${esc(r.password)}</div>
+      const msg = `Hi ${s.name.split(" ")[0]}, your Aii Academy portal is ready 🎉\n\nTap to sign in (works once, for 7 days):\n${r.link}\n\nNext time, sign in at ${location.origin}/student/ with your email or WhatsApp number and this password:\n${r.password}`;
+      setTimeout(() => secretDialog("Access ready", `<p>Send this to the student. The link signs them in with one tap; the password is for next time. Neither is shown again.</p><p class="small mut">One-tap login link</p><div class="secret">${esc(r.link)}</div><p class="small mut">Email</p><div class="secret">${esc(r.email)}</div><p class="small mut">Password</p><div class="secret">${esc(r.password)}</div>
         <div class="row" style="margin-top:12px"><button class="ghost" data-copy="${esc(msg)}">Copy message</button>${wa ? `<a class="btn" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : ""}</div>`), 50);
       route();
     },

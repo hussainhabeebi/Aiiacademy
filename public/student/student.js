@@ -951,32 +951,58 @@ function openInbox() {
 }
 
 // ---------------------------------------------------------------- sign in
-function login(mode = "code", pre = "") {
+// One screen, one field: email or WhatsApp number. Then either a password, or a 6-digit code by email.
+// Students can also tap the one-time login link the team sends on WhatsApp (#login=...).
+let MAIL_OK = null;
+async function login(mode, pre) {
   D = null;
   document.querySelector(".aii")?.remove();
-  const pw = mode === "password";
-  app.innerHTML = `<div class="auth"><form class="card" id="f"><h1>Student portal</h1><p class="mut small">${pw ? "Sign in with the email and password the Aii Academy team sent you." : "Enter the email you enrolled with and we'll email you a 6-digit login code."}</p>
-    <label for="e">Email</label><input id="e" type="email" required autocomplete="username" value="${esc(pre)}">
-    ${pw ? '<label for="p">Password</label><input id="p" type="password" required autocomplete="current-password">' : ""}
-    <div id="codebox" hidden><label for="c">6-digit code</label><input id="c" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></div>
+  if (MAIL_OK === null) MAIL_OK = await fetch("/api/health").then((r) => r.json()).then((h) => !!h.email).catch(() => false);
+  pre = pre ?? localStorage.getItem("aii-login-id") ?? "";
+  mode = mode || (MAIL_OK ? (localStorage.getItem("aii-login-mode") || "password") : "password");
+  const pw = mode === "password" || !MAIL_OK;
+  const wa = "https://wa.me/919292004435?text=" + encodeURIComponent("Hi, I need help signing in to the Aii Academy student portal.");
+  app.innerHTML = `<div class="auth"><form class="card" id="f" novalidate><h1>Welcome back 👋</h1><p class="mut small">Sign in to continue learning.</p>
+    <label for="e">Email or WhatsApp number</label><input id="e" required autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="you@email.com or +91 98470 12345" value="${esc(pre)}">
+    ${pw ? `<label for="p">Password</label><div class="pwrow"><input id="p" type="password" required autocomplete="current-password" autocapitalize="off" spellcheck="false"><button type="button" class="ghost" id="eye" aria-label="Show password">Show</button></div>` : ""}
+    <div id="codebox" hidden><label for="c">6-digit code from your email</label><input id="c" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 digits"></div>
     <p class="small" id="msg" role="status"></p>
-    <button id="go" style="width:100%;justify-content:center">${pw ? "Sign in" : "Email me a code"}</button>
-    <p class="small" style="text-align:center"><a href="#" id="sw">${pw ? "Sign in with an email code instead" : "Sign in with a password instead"}</a></p>
-    <p class="small mut" style="margin-bottom:0">Not enrolled yet? <a href="/#checkout">Enrol here</a>. Trouble signing in? Message us on WhatsApp.</p></form></div>`;
+    <button id="go" style="width:100%;justify-content:center">${pw ? "Sign in" : "Get a login code"}</button>
+    ${MAIL_OK ? `<button type="button" class="ghost" id="sw" style="width:100%;justify-content:center;margin-top:10px">${pw ? "Forgot password? Get a login code by email" : "Use my password instead"}</button>` : ""}
+    <p class="small mut" style="margin:16px 0 0;text-align:center">Got a login link from us on WhatsApp? Just tap it.<br>Stuck? <a href="${wa}" target="_blank" rel="noopener">Message us on WhatsApp</a> · New here? <a href="/#checkout">Enrol</a></p></form></div>`;
   const say = (t, bad) => { msg.style.color = bad ? "var(--bad)" : "var(--ok)"; msg.textContent = t; };
-  document.getElementById("sw").onclick = (ev) => { ev.preventDefault(); login(pw ? "code" : "password", e.value); };
-  let sent = false;
+  const keep = () => localStorage.setItem("aii-login-id", e.value.trim());
+  if (pw) document.getElementById("eye").onclick = () => { const show = p.type === "password"; p.type = show ? "text" : "password"; eye.textContent = show ? "Hide" : "Show"; p.focus(); };
+  if (MAIL_OK) document.getElementById("sw").onclick = () => { const m = pw ? "code" : "password"; localStorage.setItem("aii-login-mode", m); login(m, e.value.trim()); };
+  (pre && pw ? p : e).focus();
+  let sent = "";
   document.getElementById("f").onsubmit = async (ev) => {
-    ev.preventDefault(); go.disabled = true;
+    ev.preventDefault();
+    if (!e.value.trim()) { say("Enter your email or WhatsApp number.", true); return e.focus(); }
+    if (pw && !p.value) { say("Enter your password.", true); return p.focus(); }
+    go.disabled = true;
     try {
-      if (pw) { await api("POST", "/student/login", { email: e.value, password: p.value }); return home(); }
+      if (pw) { await api("POST", "/student/login", { email: e.value.trim(), password: p.value }); keep(); return home(); }
       if (!sent) {
-        const r = await api("POST", "/student/otp/request", { email: e.value });
-        sent = true; e.readOnly = true; codebox.hidden = false; c.required = true; c.focus(); go.textContent = "Sign in"; say(r.message);
-      } else { await api("POST", "/student/otp/verify", { email: e.value, code: c.value.trim() }); return home(); }
-    } catch (x) { say(x.status === 503 ? "Email codes are not available right now. Sign in with your password." : x.message, true); }
+        const r = await api("POST", "/student/otp/request", { email: e.value.trim() });
+        sent = r.email || e.value.trim(); keep(); e.readOnly = true; codebox.hidden = false; c.focus(); go.textContent = "Sign in"; say(r.message);
+      } else {
+        if (!/^\d{6}$/.test(c.value.trim())) { say("Enter the 6 digits from the email.", true); go.disabled = false; return c.focus(); }
+        await api("POST", "/student/otp/verify", { email: sent, code: c.value.trim() }); return home();
+      }
+    } catch (x) { say(x.status === 503 ? "Email codes are not available right now. Use your password." : x.message, true); }
     go.disabled = false;
   };
+  if (!pw) document.getElementById("c").oninput = () => { if (sent && !go.disabled && /^\d{6}$/.test(c.value.trim())) document.getElementById("f").requestSubmit(); };
+}
+
+// Tapped a login link: #login=<token>
+async function linkLogin() {
+  const m = location.hash.match(/^#login=([A-Za-z0-9_-]+)/);
+  if (!m) return false;
+  history.replaceState(null, "", location.pathname);
+  try { await api("POST", "/student/link", { token: m[1] }); return true; }
+  catch (x) { await login(); const msg = document.getElementById("msg"); if (msg) { msg.style.color = "var(--bad)"; msg.textContent = x.message; } return "shown"; }
 }
 
 async function home() {
@@ -992,5 +1018,5 @@ async function home() {
   }
   render();
 }
-home();
+linkLogin().then((r) => { if (r !== "shown") home(); });
 })();

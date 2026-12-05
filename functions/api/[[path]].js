@@ -16,7 +16,7 @@ import { mailConfig, sendMail, otpEmail, testEmail } from "../../lib/mail.js";
 const ADMIN_COOKIE = "aii_admin";
 const STUDENT_COOKIE = "aii_student";
 const ADMIN_TTL = 12 * 3600;
-const STUDENT_TTL = 7 * 24 * 3600;
+const STUDENT_TTL = 30 * 24 * 3600;
 const ROLES = ["owner", "admin", "coach"];
 const PROVIDERS = ["anthropic", "openai", "google"];
 
@@ -128,13 +128,34 @@ async function endSession(ctx, cookie) {
 }
 
 // Simple throttle: by default 8 failed attempts per key in 15 minutes.
-async function throttle(ctx, key, limit = 8) {
+async function throttle(ctx, key, limit = 8, message = "Too many attempts. Try again in 15 minutes.") {
   const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
   await run(ctx.db, "DELETE FROM login_attempts WHERE at < ?", since);
   const r = await one(ctx.db, "SELECT COUNT(*) AS n FROM login_attempts WHERE k=? AND at>=?", key, since);
-  if (r.n >= limit) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+  if (r.n >= limit) throw new HttpError(429, message);
 }
 const failAttempt = (ctx, key) => run(ctx.db, "INSERT INTO login_attempts (k,at) VALUES (?,?)", key, now());
+const clearAttempts = (ctx, key) => run(ctx.db, "DELETE FROM login_attempts WHERE k=?", key);
+
+// Students sign in with their email or their WhatsApp number. Numbers match on all digits,
+// or on the last 10 digits (so "+91 98470 12345", "098470 12345" and "9847012345" are the same).
+async function findStudent(db, id) {
+  const v = typeof id === "string" ? id.trim() : "";
+  if (v.includes("@")) return one(db, "SELECT * FROM students WHERE email=?", email(v));
+  const d = v.replace(/\D/g, "");
+  if (d.length < 8) throw new HttpError(400, "Enter your email or WhatsApp number");
+  const rows = await all(db, "SELECT id,phone FROM students WHERE phone IS NOT NULL AND phone<>''");
+  const hit = rows.filter((r) => { const p = r.phone.replace(/\D/g, ""); return p === d || (d.length >= 10 && p.length >= 10 && p.slice(-10) === d.slice(-10)); });
+  return hit.length === 1 ? one(db, "SELECT * FROM students WHERE id=?", hit[0].id) : null;
+}
+const LINK_DAYS = 7;
+async function newLoginLink(ctx, studentId) {
+  const token = randomToken(24);
+  await run(ctx.db, "DELETE FROM login_links WHERE expires_at < ?", now());
+  await run(ctx.db, "INSERT INTO login_links (token_hash,student_id,expires_at) VALUES (?,?,?)", await sha256(token), studentId,
+    new Date(Date.now() + LINK_DAYS * 24 * 3600 * 1000).toISOString());
+  return `${new URL(ctx.req.url).origin}/student/#login=${token}`;
+}
 
 function genRef() {
   return "AIA-" + Date.now().toString().slice(-8) + randomToken(1).toUpperCase();
@@ -163,7 +184,12 @@ const otpHash = (kind, mail, code) => sha256(`otp|${kind}|${mail}|${code}`);
 // Sends a 6-digit code if the account exists and is active. The reply is the same either way,
 // so the form can't be used to find out which emails are registered.
 async function otpRequest(ctx, kind) {
-  const mail = email(ctx.body.email);
+  let mail;
+  if (kind === "student" && typeof ctx.body.email === "string" && !ctx.body.email.includes("@")) {
+    const st = await findStudent(ctx.db, ctx.body.email);
+    if (!st) throw new HttpError(404, "We couldn't find that WhatsApp number. Try your email, or message us on WhatsApp.");
+    mail = st.email;
+  } else mail = email(ctx.body.email);
   if (!mailConfig(ctx.env).configured) throw new HttpError(503, "Email login is not set up yet. Use your password, or contact the academy.");
   await throttle(ctx, `otpsend|${kind}|${mail}`, 3);
   await throttle(ctx, `otpsend-ip|${ctx.ip}`, 15);
@@ -181,7 +207,7 @@ async function otpRequest(ctx, kind) {
     const s = await getSettings(ctx.db);
     await sendMail(ctx.env, { to: mail, ...otpEmail({ academy: s.academy_name, code, minutes: OTP_MINUTES, who: kind === "admin" ? "admin" : "student portal" }) });
   }
-  return json({ ok: true, message: `If ${mail} has access, a 6-digit code is on its way. It expires in ${OTP_MINUTES} minutes.` });
+  return json({ ok: true, email: mail, message: `If ${mail} has access, a 6-digit code is on its way. Check your inbox (and spam). It expires in ${OTP_MINUTES} minutes.` });
 }
 async function otpVerify(ctx, kind) {
   const mail = email(ctx.body.email);
@@ -553,7 +579,14 @@ route("POST", "/api/admin/students/:id/access", ADMIN_ONLY, async (ctx) => {
   await run(ctx.db, "UPDATE students SET status='active', pass_hash=?, approved_at=COALESCE(approved_at,?) WHERE id=?", await hashPassword(pw), now(), s.id);
   await run(ctx.db, "DELETE FROM sessions WHERE kind='student' AND user_id=?", s.id);
   await audit(ctx, "student.access_granted", s.email);
-  return json({ ok: true, password: pw, email: s.email });
+  return json({ ok: true, password: pw, email: s.email, link: await newLoginLink(ctx, s.id) });
+});
+route("POST", "/api/admin/students/:id/link", ADMIN_ONLY, async (ctx) => {
+  const s = await one(ctx.db, "SELECT id,email,status,pass_hash FROM students WHERE id=?", ctx.params.id);
+  if (!s) throw new HttpError(404, "Student not found");
+  if (s.status !== "active") throw new HttpError(400, "Give portal access first; the student's login is not active");
+  await audit(ctx, "student.login_link", s.email);
+  return json({ ok: true, email: s.email, link: await newLoginLink(ctx, s.id), days: LINK_DAYS });
 });
 route("POST", "/api/admin/students/:id/status", ADMIN_ONLY, async (ctx) => {
   const st = oneOf(ctx.body.status, ["pending", "active", "suspended", "completed"], "status");
@@ -753,14 +786,18 @@ route("GET", "/api/admin/audit", ADMIN_ONLY, async (ctx) => {
 
 // ================================================================ student portal
 route("POST", "/api/student/login", {}, async (ctx) => {
-  const mail = email(ctx.body.email);
-  const key = `student|${mail}|${ctx.ip}`;
-  await throttle(ctx, key);
-  const s = await one(ctx.db, "SELECT * FROM students WHERE email=?", mail);
-  if (!s || !s.pass_hash || !(await verifyPassword(ctx.body.password, s.pass_hash))) {
+  const id = str(ctx.body.email, { required: true, max: 200, name: "email or WhatsApp number" }).toLowerCase().replace(/\s/g, "");
+  const key = `student|${id}|${ctx.ip}`;
+  const codes = mailConfig(ctx.env).configured;
+  await throttle(ctx, key, 10, `Too many wrong tries. ${codes ? "Use \"Get a login code\", or ask" : "Ask"} us on WhatsApp for a one-tap login link, or try again in 15 minutes.`);
+  const s = await findStudent(ctx.db, ctx.body.email);
+  const raw = typeof ctx.body.password === "string" ? ctx.body.password : "";
+  const ok = s && s.pass_hash && ((await verifyPassword(raw, s.pass_hash)) || (raw.trim() !== raw && (await verifyPassword(raw.trim(), s.pass_hash))));
+  if (!ok) {
     await failAttempt(ctx, key);
-    throw new HttpError(401, "Email or password is wrong");
+    throw new HttpError(401, `That email/number or password doesn't match. Check for typos${codes ? ", or use \"Get a login code\"" : ", or ask us on WhatsApp for a login link"}.`);
   }
+  await clearAttempts(ctx, key);
   if (s.status !== "active") throw new HttpError(403, s.status === "pending" ? "Your access is not active yet. Our team will confirm on WhatsApp." : "Your access is not active. Please contact the academy.");
   await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), s.id);
   const token = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
@@ -774,6 +811,24 @@ route("POST", "/api/student/otp/verify", {}, async (ctx) => {
   await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), s.id);
   const token = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
   return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, token, STUDENT_TTL) });
+});
+// One-tap login link (sent by the team on WhatsApp). Single use, valid for LINK_DAYS days.
+// The token sits after "#" in the link, so link previews never send it to the server.
+route("POST", "/api/student/link", {}, async (ctx) => {
+  await throttle(ctx, `link|${ctx.ip}`, 10);
+  const token = str(ctx.body.token, { required: true, max: 100, name: "token" });
+  const h = await sha256(token);
+  const row = await one(ctx.db, "SELECT * FROM login_links WHERE token_hash=?", h);
+  if (!row || row.expires_at < now()) {
+    await failAttempt(ctx, `link|${ctx.ip}`);
+    throw new HttpError(400, "This login link has expired or was already used. Sign in below, or ask us on WhatsApp for a new link.");
+  }
+  await run(ctx.db, "DELETE FROM login_links WHERE token_hash=?", h);
+  const s = await one(ctx.db, "SELECT id,status FROM students WHERE id=?", row.student_id);
+  if (!s || s.status !== "active") throw new HttpError(403, "Your access is not active. Please contact the academy.");
+  await run(ctx.db, "UPDATE students SET last_login=? WHERE id=?", now(), s.id);
+  const t = await newSession(ctx.db, "student", s.id, STUDENT_TTL);
+  return json({ ok: true }, 200, { "set-cookie": setCookie(STUDENT_COOKIE, t, STUDENT_TTL) });
 });
 route("POST", "/api/student/logout", {}, async (ctx) => {
   await endSession(ctx, STUDENT_COOKIE);

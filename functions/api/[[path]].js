@@ -4,7 +4,7 @@
 
 import {
   HttpError, json, now, str, num, oneOf, email, date, password,
-  randomToken, randomPassword, sha256, safeEqual, hashPassword, verifyPassword,
+  randomToken, randomPassword, unb64, sha256, safeEqual, hashPassword, verifyPassword,
   encrypt, decrypt, getCookie, setCookie,
 } from "../../lib/util.js";
 import { SCHEMA, MIGRATIONS, DEFAULT_SETTINGS, seedCourses, loadCurriculum } from "../../lib/schema.js";
@@ -1290,12 +1290,21 @@ route("GET", "/api/public/top", {}, async (ctx) => {
   return json({ top: rows.map((r, i) => ({ rank: i + 1, name: short(r.name), course: r.course || "", xp: r.xp })), festival: festivalOf(s, today()) }, 200, { "cache-control": "public, max-age=300" });
 });
 
-// ================================================================ Verified work history: a student's public profile
-// Off by default. A student switches it on from their Profile tab and gets a link to share. It shows only what the
-// academy itself verified: paid tasks a coach checked and a business accepted (with the business's rating and
-// review, never its name), and course progress recorded in the portal. No contact details: employers ask the academy.
+// ================================================================ Verified work history and portfolio: a student's public profile
+// Off by default. A student switches it on from their Profile tab and gets a link to share; a second switch (on by
+// default) lists them on /candidates/ and lets search engines find the page. The page keeps two kinds of content
+// apart: what the academy verified (paid tasks a coach checked and a business accepted, course progress, course work
+// finished in the portal) and the student's own portfolio (their words, photos and links). No contact details:
+// employers ask the academy.
 const parseJSON = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
 const PROFILE_VISIBLE = "s.profile_on=1 AND s.profile_hidden=0 AND s.status IN ('active','completed') AND s.profile_slug IS NOT NULL";
+const PROFILE_LISTED = PROFILE_VISIBLE + " AND s.profile_index=1";
+const AVAILABILITY = ["Full-time", "Part-time", "Freelance", "Internship", "Remote"];
+const PORTFOLIO_KINDS = ["Project", "Course work", "Freelance", "Job", "Volunteer", "Other"];
+const MAX_PORTFOLIO = 12, MAX_IMAGE = 450 * 1024;
+const nameSlug = (n) => String(n || "").toLowerCase().normalize("NFKD").replace(/[^\x00-\x7f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+const profilePath = (name, slug) => `/candidates/${[nameSlug(name), slug].filter(Boolean).join("-")}`;
+
 async function trainingOf(db, sid) {
   const rows = await all(db, `SELECT c.id, c.code, c.title, m.title AS lesson, (p.module_key IS NOT NULL) AS done,
       (SELECT MAX(e.status='completed') FROM enrolments e WHERE e.student_id=? AND e.course_id=c.id) AS completed
@@ -1324,51 +1333,159 @@ async function workOf(db, sid) {
     return { ref: "AT-" + String(t.id).padStart(5, "0"), icon: tpl.icon || "📌", title: tpl.title || "Paid task", skill: tpl.course ? `${COURSE_NAMES[tpl.course]} · week ${tpl.week}` : "",
       city: t.city || "", done: (t.done_at || "").slice(0, 10), rating: t.rating || null, review: t.review || "" }; });
 }
+// Portfolio items. "verified" means the item is a piece of course work the portal recorded as finished.
+async function portfolioOf(db, sid) {
+  const rows = await all(db, `SELECT pi.id, pi.kind, pi.title, pi.body, pi.tools, pi.link, pi.image_type IS NOT NULL AS has_image, pi.updated_at, c.title AS course,
+      (pi.module_key IS NOT NULL AND EXISTS (SELECT 1 FROM progress p WHERE p.student_id=pi.student_id AND p.course_id=pi.course_id AND p.module_key=pi.module_key)) AS verified
+    FROM portfolio_items pi LEFT JOIN courses c ON c.id=pi.course_id WHERE pi.student_id=? ORDER BY pi.sort, pi.id`, sid);
+  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body || "", tools: r.tools ? r.tools.split(",").map((x) => x.trim()).filter(Boolean) : [],
+    link: r.link || "", image: r.has_image ? `/api/public/portfolio-image/${r.id}?v=${encodeURIComponent(r.updated_at || "")}` : "", verified: !!r.verified, course: r.verified ? r.course || "" : "" }));
+}
 async function profileOf(db, s) {
   const p = parseJSON(s.profile, {});
-  const [work, training] = await Promise.all([workOf(db, s.id), trainingOf(db, s.id)]);
+  const [work, training, portfolio] = await Promise.all([workOf(db, s.id), trainingOf(db, s.id), portfolioOf(db, s.id)]);
   const rated = work.filter((w) => w.rating);
-  return { slug: s.profile_slug, name: s.name, headline: p.headline || "", city: p.city || "", since: (s.created_at || "").slice(0, 10),
-    rating: rated.length ? Math.round((rated.reduce((a, w) => a + w.rating, 0) / rated.length) * 10) / 10 : null, ratings: rated.length, work, training };
+  return { slug: s.profile_slug, path: s.profile_slug ? profilePath(s.name, s.profile_slug) : "", name: s.name, headline: p.headline || "", city: p.city || "",
+    about: p.about || "", availability: p.availability || [], languages: p.languages || "", tools: p.tools || [], link: p.link || "", since: (s.created_at || "").slice(0, 10),
+    rating: rated.length ? Math.round((rated.reduce((a, w) => a + w.rating, 0) / rated.length) * 10) / 10 : null, ratings: rated.length, work, training, portfolio };
 }
-const profileCard = (p) => ({ slug: p.slug, name: p.name, headline: p.headline, city: p.city, tasks: p.work.length, rating: p.rating, ratings: p.ratings,
+const profileCard = (p) => ({ slug: p.slug, path: p.path, name: p.name, headline: p.headline, city: p.city, tasks: p.work.length, rating: p.rating, ratings: p.ratings,
   courses: p.training.map((c) => c.course), weeksDone: p.training.reduce((a, c) => a + c.weeksDone, 0), skills: p.training.reduce((a, c) => a + c.skills.length, 0),
-  latest: p.work[0] ? { icon: p.work[0].icon, title: p.work[0].title } : null });
+  portfolio: p.portfolio.length, availability: p.availability, latest: p.work[0] ? { icon: p.work[0].icon, title: p.work[0].title } : null });
+const httpsLink = (v, name) => { const s = str(v, { max: 300, name }); if (s && !/^https?:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(s)) throw new HttpError(400, `${name[0].toUpperCase() + name.slice(1)} must be a web address starting with https://`); return s; };
+const toolList = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((x) => String(x).trim().slice(0, 40)).filter(Boolean).slice(0, 15);
 
 route("GET", "/api/student/profile", { student: true }, async (ctx) => {
-  const s = await one(ctx.db, "SELECT id,name,created_at,profile_on,profile_hidden,profile_slug,profile,about FROM students WHERE id=?", ctx.student.id);
+  const s = await one(ctx.db, "SELECT id,name,created_at,profile_on,profile_index,profile_hidden,profile_slug,profile,about FROM students WHERE id=?", ctx.student.id);
   const p = parseJSON(s.profile, {});
   if (!p.city) p.city = parseJSON(s.about, {}).city || "";
-  return json({ on: !!s.profile_on, hidden: !!s.profile_hidden, slug: s.profile_slug || "", headline: p.headline || "", city: p.city || "", view: await profileOf(ctx.db, { ...s, profile: JSON.stringify(p) }) });
+  const view = await profileOf(ctx.db, { ...s, profile: JSON.stringify(p) });
+  return json({ on: !!s.profile_on, index: s.profile_on ? !!s.profile_index : true, hidden: !!s.profile_hidden, slug: s.profile_slug || "", path: view.path,
+    headline: view.headline, city: view.city, about: view.about, availability: view.availability, languages: view.languages, tools: view.tools, link: view.link,
+    availabilityOptions: AVAILABILITY, view });
 });
 route("POST", "/api/student/profile", { student: true }, async (ctx) => {
-  const on = !!ctx.body.on;
-  const p = { headline: str(ctx.body.headline, { max: 140, name: "headline" }), city: str(ctx.body.city, { max: 60, name: "city" }) };
+  const b = ctx.body, on = !!b.on, index = b.index === undefined ? true : !!b.index;
+  const p = { headline: str(b.headline, { max: 140, name: "headline" }), city: str(b.city, { max: 60, name: "city" }), about: str(b.about, { max: 800, name: "about you" }),
+    availability: (Array.isArray(b.availability) ? b.availability : []).filter((x) => AVAILABILITY.includes(x)), languages: str(b.languages, { max: 100, name: "languages" }),
+    tools: toolList(b.tools), link: httpsLink(b.link, "link") };
   const s = await one(ctx.db, "SELECT profile_slug FROM students WHERE id=?", ctx.student.id);
   let slug = s && s.profile_slug;
   if (on && !slug) slug = randomToken(5);
-  await run(ctx.db, "UPDATE students SET profile_on=?, profile=?, profile_slug=? WHERE id=?", on ? 1 : 0, JSON.stringify(p), slug || null, ctx.student.id);
-  return json({ ok: true, on, slug: slug || "" });
+  await run(ctx.db, "UPDATE students SET profile_on=?, profile_index=?, profile=?, profile_slug=? WHERE id=?", on ? 1 : 0, index ? 1 : 0, JSON.stringify(p), slug || null, ctx.student.id);
+  return json({ ok: true, on, index, slug: slug || "", path: slug ? profilePath(ctx.student.name, slug) : "" });
 });
 
-// Everyone who switched their profile on and has something verified to show. Most verified work first.
-route("GET", "/api/public/candidates", {}, async (ctx) => {
-  const rows = await all(ctx.db, `SELECT s.id,s.name,s.created_at,s.profile_slug,s.profile,
-      (SELECT COUNT(*) FROM tasks t WHERE t.student_id=s.id AND t.status='done') AS tasks,
-      (SELECT COUNT(*) FROM progress p WHERE p.student_id=s.id) AS done
-    FROM students s WHERE ${PROFILE_VISIBLE} ORDER BY tasks DESC, done DESC, s.id LIMIT 60`);
-  const cards = [];
-  for (const r of rows) { const p = await profileOf(ctx.db, r); if (p.work.length || p.training.length) cards.push(profileCard(p)); }
+// ---------------------------------------------------------------- portfolio
+// Course work the student finished that isn't in their portfolio yet: one tap adds it, marked as verified.
+async function portfolioSuggestions(db, sid) {
+  return all(db, `SELECT c.id AS course_id, c.title AS course, m.title AS module_key, m.kind, m.summary FROM progress p
+      JOIN courses c ON c.id=p.course_id JOIN terms t ON t.course_id=c.id JOIN modules m ON m.term_id=t.id AND m.title=p.module_key
+    WHERE p.student_id=? AND m.kind IN ('lab','task','project') AND NOT EXISTS (SELECT 1 FROM portfolio_items pi WHERE pi.student_id=p.student_id AND pi.course_id=p.course_id AND pi.module_key=p.module_key)
+    ORDER BY p.done_at DESC LIMIT 20`, sid);
+}
+function portfolioFields(b) {
+  const f = { kind: PORTFOLIO_KINDS.includes(b.kind) ? b.kind : "Project", title: str(b.title, { required: true, max: 100, name: "title" }),
+    body: str(b.body, { max: 1200, name: "description" }), tools: toolList(b.tools).join(", "), link: httpsLink(b.link, "link") };
+  let image;
+  if (typeof b.image === "string" && b.image) {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(b.image);
+    if (!m) throw new HttpError(400, "The picture must be a JPEG, PNG or WebP image");
+    if (Math.floor((m[2].length * 3) / 4) > MAX_IMAGE) throw new HttpError(413, "The picture is too large. Try a smaller one.");
+    image = { type: m[1], data: m[2] };
+  } else if (b.removeImage) image = null;
+  return { f, image };
+}
+async function ownItem(ctx) {
+  const it = await one(ctx.db, "SELECT * FROM portfolio_items WHERE id=? AND student_id=?", ctx.params.id, ctx.student.id);
+  if (!it) throw new HttpError(404, "Portfolio item not found");
+  return it;
+}
+const portfolioReply = async (ctx) => json({ ok: true, items: await portfolioOf(ctx.db, ctx.student.id), suggestions: await portfolioSuggestions(ctx.db, ctx.student.id) });
+route("GET", "/api/student/portfolio", { student: true }, async (ctx) => {
   const s = await getSettings(ctx.db);
-  return json({ candidates: cards, academy: { name: s.academy_name, whatsapp: s.whatsapp } }, 200, { "cache-control": "public, max-age=300" });
+  return json({ items: await portfolioOf(ctx.db, ctx.student.id), suggestions: await portfolioSuggestions(ctx.db, ctx.student.id), kinds: PORTFOLIO_KINDS, max: MAX_PORTFOLIO, ai: s.ai_mentor_enabled === "1" });
 });
+route("POST", "/api/student/portfolio", { student: true }, async (ctx) => {
+  const n = await one(ctx.db, "SELECT COUNT(*) AS n, COALESCE(MAX(sort),0) AS top FROM portfolio_items WHERE student_id=?", ctx.student.id);
+  if (n.n >= MAX_PORTFOLIO) throw new HttpError(400, `Up to ${MAX_PORTFOLIO} portfolio items. Remove one to add another.`);
+  const { f, image } = portfolioFields(ctx.body);
+  let course = null, mod = null;
+  if (ctx.body.course_id && ctx.body.module_key) {
+    const done = await one(ctx.db, "SELECT course_id, module_key FROM progress WHERE student_id=? AND course_id=? AND module_key=?", ctx.student.id, num(ctx.body.course_id), String(ctx.body.module_key));
+    if (!done) throw new HttpError(400, "That course work isn't finished yet");
+    const dup = await one(ctx.db, "SELECT id FROM portfolio_items WHERE student_id=? AND course_id=? AND module_key=?", ctx.student.id, done.course_id, done.module_key);
+    if (dup) throw new HttpError(409, "That course work is already in your portfolio");
+    course = done.course_id; mod = done.module_key;
+  }
+  await run(ctx.db, `INSERT INTO portfolio_items (student_id,kind,title,body,tools,link,course_id,module_key,image,image_type,sort,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ctx.student.id, f.kind, f.title, f.body, f.tools, f.link, course, mod, image ? image.data : null, image ? image.type : null, n.top + 1, now(), now());
+  return portfolioReply(ctx);
+});
+route("PUT", "/api/student/portfolio/:id", { student: true }, async (ctx) => {
+  const it = await ownItem(ctx);
+  const { f, image } = portfolioFields(ctx.body);
+  await run(ctx.db, "UPDATE portfolio_items SET kind=?,title=?,body=?,tools=?,link=?,updated_at=? WHERE id=?", f.kind, f.title, f.body, f.tools, f.link, now(), it.id);
+  if (image !== undefined) await run(ctx.db, "UPDATE portfolio_items SET image=?, image_type=? WHERE id=?", image ? image.data : null, image ? image.type : null, it.id);
+  return portfolioReply(ctx);
+});
+route("DELETE", "/api/student/portfolio/:id", { student: true }, async (ctx) => {
+  const it = await ownItem(ctx);
+  await run(ctx.db, "DELETE FROM portfolio_items WHERE id=?", it.id);
+  return portfolioReply(ctx);
+});
+route("POST", "/api/student/portfolio/:id/move", { student: true }, async (ctx) => {
+  const it = await ownItem(ctx);
+  const rows = await all(ctx.db, "SELECT id FROM portfolio_items WHERE student_id=? ORDER BY sort, id", ctx.student.id);
+  const ids = rows.map((r) => r.id), i = ids.indexOf(it.id), j = i + (ctx.body.dir === "up" ? -1 : 1);
+  if (j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; await ctx.db.batch(ids.map((id, k) => ctx.db.prepare("UPDATE portfolio_items SET sort=? WHERE id=?").bind(k + 1, id))); }
+  return portfolioReply(ctx);
+});
+// "Help me write": turns rough notes into a short portfolio description. Uses only what the student wrote.
+route("POST", "/api/student/portfolio/write", { student: true }, async (ctx) => {
+  const notes = str(ctx.body.notes, { required: true, max: 1500, name: "notes" });
+  const title = str(ctx.body.title, { max: 100 }), kind = PORTFOLIO_KINDS.includes(ctx.body.kind) ? ctx.body.kind : "Project";
+  const r = await aiCall(ctx, (s) => ({
+    model: s.ai_model_mentor || "claude-haiku-5-5", maxTokens: 500,
+    system: `You help students in India and the UAE write portfolio entries that employers read. Rewrite the student's rough notes as a portfolio description: 2 to 4 short sentences, first person, plain simple English. Say what the job or problem was, what they did, the tools they used, and the result. Use ONLY facts in the notes. Never invent numbers, clients, employers, results or tools. If the notes are in Malayalam, Hindi, Arabic or mixed language, write it in English. No headings, no bullet points, no quotes around it. Reply with only the description.`,
+    messages: [{ role: "user", content: `Kind: ${kind}\nTitle: ${title || "(none)"}\nMy notes:\n${notes}` }],
+  }));
+  if (r.refused || !r.text) throw new HttpError(422, "Couldn't write that one. Add a few more details and try again.");
+  return json({ text: r.text.replace(/^["“]|["”]$/g, "").slice(0, 1200), left: r.left });
+});
+// Pictures: public when the owner's profile is, and always to the owner.
+route("GET", "/api/public/portfolio-image/:id", {}, async (ctx) => {
+  const it = await one(ctx.db, `SELECT pi.student_id, pi.image, pi.image_type, (${PROFILE_VISIBLE}) AS pub FROM portfolio_items pi JOIN students s ON s.id=pi.student_id WHERE pi.id=?`, ctx.params.id);
+  if (!it || !it.image) throw new HttpError(404, "Not found");
+  if (!it.pub) { const me = await currentStudent(ctx); if (!me || me.id !== it.student_id) throw new HttpError(404, "Not found"); }
+  return new Response(unb64(it.image), { headers: { "content-type": it.image_type, "cache-control": it.pub ? "public, max-age=86400" : "private, no-store", "x-content-type-options": "nosniff" } });
+});
+
+// ---------------------------------------------------------------- public candidates
+// The directory: students who chose to be listed and have something to show. Most verified work first.
+async function listedCandidates(db) {
+  const rows = await all(db, `SELECT s.id,s.name,s.created_at,s.profile_slug,s.profile,
+      (SELECT COUNT(*) FROM tasks t WHERE t.student_id=s.id AND t.status='done') AS tasks,
+      (SELECT COUNT(*) FROM progress p WHERE p.student_id=s.id) AS done,
+      (SELECT COUNT(*) FROM portfolio_items pi WHERE pi.student_id=s.id) AS items
+    FROM students s WHERE ${PROFILE_LISTED} ORDER BY tasks DESC, items DESC, done DESC, s.id LIMIT 60`);
+  const cards = [];
+  for (const r of rows) { const p = await profileOf(db, r); if (p.work.length || p.training.length || p.portfolio.length) cards.push(profileCard(p)); }
+  return cards;
+}
+route("GET", "/api/public/candidates", {}, async (ctx) => {
+  const s = await getSettings(ctx.db);
+  return json({ candidates: await listedCandidates(ctx.db), academy: { name: s.academy_name, whatsapp: s.whatsapp } }, 200, { "cache-control": "public, max-age=300" });
+});
+async function visibleProfile(db, slug) {
+  if (!/^[0-9a-f]{10}$/.test(slug)) return null;
+  return one(db, `SELECT s.id,s.name,s.created_at,s.profile_slug,s.profile,s.profile_index FROM students s WHERE s.profile_slug=? AND ${PROFILE_VISIBLE}`, slug);
+}
 route("GET", "/api/public/candidate", {}, async (ctx) => {
-  const slug = String(ctx.url.searchParams.get("id") || "");
-  if (!/^[0-9a-f]{10}$/.test(slug)) throw new HttpError(404, "Profile not found");
-  const s = await one(ctx.db, `SELECT s.id,s.name,s.created_at,s.profile_slug,s.profile FROM students s WHERE s.profile_slug=? AND ${PROFILE_VISIBLE}`, slug);
+  const s = await visibleProfile(ctx.db, String(ctx.url.searchParams.get("id") || ""));
   if (!s) throw new HttpError(404, "This profile isn't public right now.");
   const st = await getSettings(ctx.db);
-  return json({ profile: await profileOf(ctx.db, s), academy: { name: st.academy_name, whatsapp: st.whatsapp } }, 200, { "cache-control": "public, max-age=120" });
+  return json({ profile: { ...(await profileOf(ctx.db, s)), listed: !!s.profile_index }, academy: { name: st.academy_name, whatsapp: st.whatsapp } }, 200, { "cache-control": "public, max-age=120" });
 });
 // Staff can take a profile down (and put it back). The student's own switch stays as they set it.
 route("POST", "/api/admin/students/:id/profile", ADMIN_ONLY, async (ctx) => {
@@ -1378,6 +1495,64 @@ route("POST", "/api/admin/students/:id/profile", ADMIN_ONLY, async (ctx) => {
   await audit(ctx, hidden ? "profile.hide" : "profile.show", `student #${ctx.params.id}`);
   return json({ ok: true });
 });
+
+// ---------------------------------------------------------------- server-rendered pages for search engines
+// /candidates/<name>-<id> is built here so search engines get the title, description, structured data and the
+// content itself without running JavaScript. The page's script then takes over with the same data.
+const hesc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const jsonForScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, " ");
+export async function candidatePage(request, env) {
+  const url = new URL(request.url);
+  const db = env.DB;
+  await ensureSchema(db);
+  const st = await getSettings(db);
+  const origin = st.domain ? `https://${st.domain}` : url.origin;
+  const tpl = await (await env.ASSETS.fetch(new Request(new URL("/candidates/", url)))).text();
+  const slug = (/([0-9a-f]{10})\/?$/.exec(url.pathname) || [])[1] || "";
+  const s = await visibleProfile(db, slug);
+  const html = (status, head, body, robots, extra = {}) => new Response(
+    tpl.replace(/<meta name="robots"[^>]*>/, `<meta name="robots" content="${robots}">`).replace(/<title>[\s\S]*?<\/title>(\s*<meta name="description"[^>]*>)?/, head)
+      .replace(/<div id="app">[\s\S]*?<\/div>\s*(?=<script)/, `<div id="app">${body}</div>\n`),
+    { status, headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": robots, "cache-control": "public, max-age=300", ...extra } });
+  if (!s) return html(404, `<title>Profile not available · ${hesc(st.academy_name)}</title>`, `<main class="wrap"><div class="card"><h1>Profile not available</h1><p>This profile isn't public right now.</p><a class="btn" href="/candidates/">See all candidates</a></div></main>`, "noindex");
+  const p = await profileOf(db, s);
+  if (url.pathname !== p.path) return Response.redirect(origin + p.path, 301);
+  const canonical = origin + p.path;
+  const skills = [...new Set([...p.tools, ...p.training.flatMap((c) => c.skills.map((k) => k.title)), ...p.work.map((w) => w.title)])].slice(0, 20);
+  const title = `${p.name}${p.headline ? ` · ${p.headline}` : ""}${p.city ? ` · ${p.city}` : ""}`;
+  const bits = [p.work.length ? `${p.work.length} verified paid task${p.work.length === 1 ? "" : "s"}` : "", p.rating ? `rated ${p.rating}/5 by businesses` : "",
+    p.portfolio.length ? `${p.portfolio.length} portfolio piece${p.portfolio.length === 1 ? "" : "s"}` : "", ...p.training.map((c) => `${c.course} (${c.weeksDone} of ${c.weeks} weeks)`)].filter(Boolean);
+  const desc = (p.about || `${p.name} is an ${st.academy_name} candidate${p.city ? ` in ${p.city}` : ""}.`).slice(0, 160 - Math.min(80, bits.join(", ").length)) + (bits.length ? ` ${bits.join(", ")}.` : "");
+  const ld = { "@context": "https://schema.org", "@type": "ProfilePage", url: canonical, name: title, mainEntity: { "@type": "Person", name: p.name, url: canonical,
+    ...(p.headline ? { jobTitle: p.headline } : {}), ...(p.about ? { description: p.about } : {}), ...(p.city ? { address: { "@type": "PostalAddress", addressLocality: p.city } } : {}),
+    ...(skills.length ? { knowsAbout: skills } : {}), ...(p.languages ? { knowsLanguage: p.languages.split(/[,/]/).map((x) => x.trim()).filter(Boolean) } : {}),
+    affiliation: { "@type": "EducationalOrganization", name: st.academy_name, url: origin + "/" } } };
+  const img = p.portfolio.find((x) => x.image);
+  const head = `<title>${hesc(title)} · ${hesc(st.academy_name)} candidate</title>
+<meta name="description" content="${hesc(desc)}">
+<link rel="canonical" href="${hesc(canonical)}">
+<meta property="og:type" content="profile"><meta property="og:title" content="${hesc(title)}"><meta property="og:description" content="${hesc(desc)}"><meta property="og:url" content="${hesc(canonical)}">
+<meta property="og:image" content="${hesc(img ? origin + img.image : origin + "/assets/aii-academy-logo.png")}"><meta name="twitter:card" content="summary">
+<script type="application/ld+json">${jsonForScript(ld)}</script>`;
+  const body = `<main class="wrap"><article><h1>${hesc(p.name)}</h1><p>${hesc(p.headline)}${p.city ? ` · ${hesc(p.city)}` : ""}</p>${p.about ? `<p>${hesc(p.about)}</p>` : ""}
+${p.work.length ? `<h2>Verified work</h2><ul>${p.work.map((w) => `<li>${hesc(w.title)}${w.city ? ` for a business in ${hesc(w.city)}` : ""}${w.rating ? `, rated ${w.rating}/5` : ""}${w.review ? `: “${hesc(w.review)}”` : ""}</li>`).join("")}</ul>` : ""}
+${p.portfolio.length ? `<h2>Portfolio</h2><ul>${p.portfolio.map((x) => `<li><b>${hesc(x.title)}</b> (${hesc(x.kind)})${x.body ? `: ${hesc(x.body)}` : ""}</li>`).join("")}</ul>` : ""}
+${p.training.length ? `<h2>Training</h2><ul>${p.training.map((c) => `<li>${hesc(c.course)}: ${c.weeksDone} of ${c.weeks} weeks finished</li>`).join("")}</ul>` : ""}
+${skills.length ? `<h2>Skills</h2><p>${skills.map(hesc).join(", ")}</p>` : ""}</article></main>
+<script type="application/json" id="pdata">${jsonForScript({ profile: { ...p, listed: !!s.profile_index }, academy: { name: st.academy_name, whatsapp: st.whatsapp } })}</script>`;
+  return html(200, head, body, s.profile_index ? "index, follow" : "noindex");
+}
+export async function sitemap(request, env) {
+  const db = env.DB;
+  await ensureSchema(db);
+  const st = await getSettings(db);
+  const origin = st.domain ? `https://${st.domain}` : new URL(request.url).origin;
+  const rows = await all(db, `SELECT s.name, s.profile_slug, COALESCE((SELECT MAX(updated_at) FROM portfolio_items pi WHERE pi.student_id=s.id),
+      (SELECT MAX(done_at) FROM tasks t WHERE t.student_id=s.id AND t.status='done')) AS changed FROM students s WHERE ${PROFILE_LISTED} LIMIT 5000`);
+  const u = (loc, last) => `<url><loc>${hesc(origin + loc)}</loc>${last ? `<lastmod>${hesc(String(last).slice(0, 10))}</lastmod>` : ""}</url>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${u("/")}${u("/candidates/")}${rows.map((r) => u(profilePath(r.name, r.profile_slug), r.changed)).join("")}</urlset>`;
+  return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
+}
 
 // ================================================================ Aii Tasks: part-time paid tasks (India only)
 // Businesses post a task from a template; an admin checks it, sets the price and opens it; an eligible student

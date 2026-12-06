@@ -409,33 +409,137 @@ function badges() {
     ["🧭", "Explorer", "Finish 3 field missions", D.enrolments.some((e) => e.story && e.story.weeks.filter((w) => w.mission.done).length >= 3)],
   ];
 }
-// The student's public, verified work history (off until they switch it on). Shown on /candidates/.
+// The student's public profile: verified work history plus their own portfolio. Private until they switch it on;
+// a second switch (on by default) lists them on /candidates/ and lets Google find the page.
 async function publicProfileCard(box) {
   let P;
   try { P = await api("GET", "/student/profile"); } catch (x) { box.innerHTML = `<p class="small mut">${esc(x.message)}</p>`; return; }
-  const v = P.view, url = P.slug ? `${location.origin}/candidates/?id=${P.slug}` : "";
+  const v = P.view, url = P.path ? location.origin + P.path : "";
   const weeks = v.training.reduce((a, c) => a + c.weeksDone, 0), skills = v.training.reduce((a, c) => a + c.skills.length, 0);
-  const msg = `My verified work history at Aii Academy: ${url}`;
+  const msg = `My verified work history and portfolio at Aii Academy: ${url}`;
+  const live = P.on && url && !P.hidden;
   box.innerHTML = `<p class="eyebrow">🛡️ Verified work history</p><h2 style="margin:0 0 4px">Your public profile</h2>
-    <p class="small mut">Not a certificate: a page employers can trust. It shows only what the academy verified: paid tasks a coach checked and a business accepted (with their rating), and your course progress. Your phone and email are never shown; employers contact the academy.</p>
-    <div class="stats"><div><b>${v.work.length}</b><span>paid tasks</span></div><div><b>${v.rating ? `★ ${v.rating}` : "—"}</b><span>business rating</span></div><div><b>${weeks}</b><span>weeks finished</span></div><div><b>${skills}</b><span>job skills proven</span></div></div>
-    <form id="pubf"><label class="tog"><input type="checkbox" id="pub_on"${P.on ? " checked" : ""}> <span>Make it public and list me on the Aii candidates page (shows my full name)</span></label>
-      <div class="grid g2"><div><label for="pub_h">One line about you</label><input id="pub_h" maxlength="140" value="${esc(P.headline)}" placeholder="e.g. Accounts assistant · Tally and GST · open to part-time work"></div>
-      <div><label for="pub_c">Town or city</label><input id="pub_c" maxlength="60" value="${esc(P.city)}" placeholder="e.g. Malappuram"></div></div>
-      <button style="margin-top:10px">Save</button></form>
+    <p class="small mut">Not a certificate: a page employers can trust. It shows what the academy verified (paid tasks a coach checked and a business accepted, your course progress) next to your own portfolio. Your phone and email are never shown; employers contact the academy.</p>
+    <div class="stats"><div><b>${v.work.length}</b><span>paid tasks</span></div><div><b>${v.rating ? `★ ${v.rating}` : "—"}</b><span>business rating</span></div><div><b>${weeks}</b><span>weeks finished</span></div><div><b>${v.portfolio.length || skills}</b><span>${v.portfolio.length ? "portfolio pieces" : "job skills proven"}</span></div></div>
+    ${live ? `<div class="rowb" style="margin:0 0 12px"><a class="btn sm" href="${url}" target="_blank" rel="noopener">View my public page</a><button class="ghost sm" id="pub_copy">Copy link</button><a class="btn ghost sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a></div>` : ""}
     ${P.on && P.hidden ? '<p class="small" style="color:var(--bad)">The academy has paused your public profile. Message us if you think this is a mistake.</p>' : ""}
-    ${P.on && url && !P.hidden ? `<div class="rowb"><a class="btn ghost sm" href="${url}" target="_blank" rel="noopener">View my public page</a><button class="ghost sm" id="pub_copy">Copy link</button><a class="btn ghost sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a></div>` : ""}
-    ${!v.work.length && hasTasks() ? '<p class="small mut" style="margin:10px 0 0">Your first accepted paid task (Tasks tab) adds the strongest line to this page.</p>' : ""}`;
+    <form id="pubf"><label class="tog"><input type="checkbox" id="pub_on"${P.on ? " checked" : ""}> <span><b>Make my profile public</b> (shows my full name)</span></label>
+      <label class="tog" style="margin-top:8px"><input type="checkbox" id="pub_ix"${P.index ? " checked" : ""}> <span>List me on Aii candidates and let Google find my profile. Untick to share it only by link.</span></label>
+      <div class="grid g2" style="margin-top:6px"><div><label for="pub_h">One line about you</label><input id="pub_h" maxlength="140" value="${esc(P.headline)}" placeholder="e.g. Accounts assistant · Tally and GST"></div>
+      <div><label for="pub_c">Town or city</label><input id="pub_c" maxlength="60" value="${esc(P.city)}" placeholder="e.g. Malappuram"></div></div>
+      <label for="pub_a">About you <span class="mut small">(a few lines: what you're good at, what work you want)</span></label><textarea id="pub_a" rows="3" maxlength="800" placeholder="e.g. I'm finishing the AI Accounts Officer course. I like making messy sheets tidy and I'm looking for part-time accounts work near Malappuram.">${esc(P.about)}</textarea>
+      <label>Open to</label><div class="pills" id="pub_av">${P.availabilityOptions.map((o) => `<label class="pill2"><input type="checkbox" value="${esc(o)}"${P.availability.includes(o) ? " checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>
+      <div class="grid g2"><div><label for="pub_t">Tools you use <span class="mut small">(commas between)</span></label><input id="pub_t" maxlength="400" value="${esc(P.tools.join(", "))}" placeholder="e.g. Tally Prime, Excel, Canva, ChatGPT"></div>
+      <div><label for="pub_l">Languages</label><input id="pub_l" maxlength="100" value="${esc(P.languages)}" placeholder="e.g. Malayalam, English, Hindi"></div></div>
+      <label for="pub_k">A link (optional)</label><input id="pub_k" maxlength="300" value="${esc(P.link)}" placeholder="https://linkedin.com/in/…" inputmode="url">
+      <button style="margin-top:12px">Save profile</button></form>`;
   box.querySelector("#pubf").onsubmit = async (ev) => {
     ev.preventDefault();
-    const on = box.querySelector("#pub_on").checked;
+    const q = (s) => box.querySelector(s).value.trim(), on = box.querySelector("#pub_on").checked;
     try {
-      await api("POST", "/student/profile", { on, headline: box.querySelector("#pub_h").value.trim(), city: box.querySelector("#pub_c").value.trim() });
-      toast(on ? "Your profile is public" : "Saved. Your profile is private."); publicProfileCard(box);
+      await api("POST", "/student/profile", { on, index: box.querySelector("#pub_ix").checked, headline: q("#pub_h"), city: q("#pub_c"), about: q("#pub_a"), tools: q("#pub_t"), languages: q("#pub_l"), link: q("#pub_k"),
+        availability: [...box.querySelectorAll("#pub_av input:checked")].map((x) => x.value) });
+      toast(on ? "Profile saved. It's public." : "Saved. Your profile is private."); publicProfileCard(box);
     } catch (x) { toast(x.message); }
   };
   const cp = box.querySelector("#pub_copy");
   if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { prompt("Copy your link", url); } };
+}
+
+// ---------------------------------------------------------------- my portfolio (shown on the public profile)
+// Phone photos are big: shrink to 1400px JPEG in the browser so uploads are quick and fit the limit.
+function shrinkImage(file) {
+  return new Promise((ok, bad) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1400 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u);
+      let q = 0.85, d = c.toDataURL("image/jpeg", q);
+      while (d.length > 590000 && q > 0.35) { q -= 0.15; d = c.toDataURL("image/jpeg", q); }
+      ok(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); bad(new Error("That file isn't a picture we can read")); };
+    img.src = u;
+  });
+}
+const shortMod = (t) => String(t || "").replace(/^Week \d+ · /, "");
+async function portfolioCard(box) {
+  let F;
+  try { F = await api("GET", "/student/portfolio"); } catch (x) { box.innerHTML = `<p class="small mut">${esc(x.message)}</p>`; return; }
+  const draw = () => {
+    box.innerHTML = `<div class="spread"><h2 style="margin:0">🗂️ My portfolio</h2>${F.items.length < F.max ? '<button class="sm" data-add>+ Add work</button>' : ""}</div>
+      <p class="small mut">Show what you can do: a sheet you built, a post you designed, a report, your course project. Add a photo or screenshot and a few lines. It appears on your public profile.</p>
+      ${F.suggestions.length ? `<p class="small" style="margin:10px 0 6px"><b>Quick add</b> from work you finished in the course (marked ✔ verified):</p><div class="pills">${F.suggestions.slice(0, 8).map((s, i) => `<button type="button" class="pill2 sug" data-sug="${i}">＋ ${esc(shortMod(s.module_key))}</button>`).join("")}</div>` : ""}
+      ${F.items.length ? `<ul class="pflist">${F.items.map((x, i) => `<li data-id="${x.id}">${x.image ? `<img src="${esc(x.image)}" alt="">` : `<span class="pfph">${x.verified ? "✔" : "🗂️"}</span>`}
+        <div class="pft"><b>${esc(x.title)}</b><span class="small mut">${esc(x.kind)}${x.verified ? " · ✔ verified course work" : ""}${x.link ? " · 🔗" : ""}</span></div>
+        <div class="pfb"><button class="ghost sm" data-up aria-label="Move up"${i ? "" : " disabled"}>↑</button><button class="ghost sm" data-down aria-label="Move down"${i < F.items.length - 1 ? "" : " disabled"}>↓</button><button class="ghost sm" data-edit>Edit</button></div></li>`).join("")}</ul>`
+        : '<p class="small mut" style="margin:10px 0 0">Nothing here yet. Tap “+ Add work”: a title, a photo and two lines is enough. ✨ Help me write turns your rough notes into a clear description.</p>'}`;
+    box.querySelector("[data-add]")?.addEventListener("click", () => editor({}));
+    box.querySelectorAll("[data-sug]").forEach((b) => (b.onclick = () => { const s = F.suggestions[b.dataset.sug];
+      editor({ kind: "Course work", title: shortMod(s.module_key), body: s.summary || "", course_id: s.course_id, module_key: s.module_key, fromCourse: s.course }); }));
+    box.querySelectorAll(".pflist li").forEach((li) => {
+      const id = +li.dataset.id, item = F.items.find((x) => x.id === id);
+      li.querySelector("[data-edit]").onclick = () => editor(item);
+      const mv = async (dir) => { try { Object.assign(F, await api("POST", `/student/portfolio/${id}/move`, { dir })); draw(); } catch (x) { toast(x.message); } };
+      li.querySelector("[data-up]").onclick = () => mv("up");
+      li.querySelector("[data-down]").onclick = () => mv("down");
+    });
+  };
+  const editor = (it) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "pdlg";
+    let image, undo = null;
+    dlg.innerHTML = `<form method="dialog"><div class="spread"><h2 style="margin:0">${it.id ? "Edit work" : "Add work"}</h2><button type="button" class="ghost sm" data-x aria-label="Close">✕</button></div>
+      ${it.fromCourse || it.verified ? `<p class="small okline">✔ Finished in ${esc(it.fromCourse || it.course || "the course")}: shown as verified course work.</p>` : ""}
+      <div class="grid g2"><div><label for="pe_k">Kind</label><select id="pe_k">${F.kinds.map((k) => `<option${k === (it.kind || "Project") ? " selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+      <div><label for="pe_t">Title</label><input id="pe_t" maxlength="100" required value="${esc(it.title)}" placeholder="e.g. Stock sheet for a hardware shop"></div></div>
+      <label for="pe_b">What did you do? <span class="small mut">Rough notes are fine</span></label>
+      <textarea id="pe_b" rows="5" maxlength="1200" placeholder="e.g. my uncle's shop had stock in a notebook. made excel sheet with item, qty, reorder level. used conditional formatting red when low. now he checks it every week">${esc(it.body)}</textarea>
+      ${F.ai ? '<div class="rowb" style="margin-top:6px"><button type="button" class="ghost sm" data-ai>✨ Help me write</button><button type="button" class="ghost sm" data-undo hidden>Undo</button><span class="small mut" data-aimsg></span></div>' : ""}
+      <div class="grid g2"><div><label for="pe_o">Tools used</label><input id="pe_o" maxlength="400" value="${esc((it.tools || []).join ? (it.tools || []).join(", ") : it.tools || "")}" placeholder="e.g. Excel, Canva"></div>
+      <div><label for="pe_l">Link (optional)</label><input id="pe_l" maxlength="300" inputmode="url" value="${esc(it.link)}" placeholder="https://drive.google.com/…"></div></div>
+      <label>Photo or screenshot (optional)</label><div class="pepic">${it.image ? `<img src="${esc(it.image)}" alt="">` : ""}<label class="btn ghost sm" style="cursor:pointer">📷 ${it.image ? "Change" : "Add"} picture<input type="file" accept="image/*" hidden data-pic></label>${it.image ? '<button type="button" class="ghost sm" data-nopic>Remove</button>' : ""}</div>
+      <p class="small mut">Don't upload a client's private data: blur names, phone numbers and amounts if needed.</p>
+      <p class="small" data-err style="color:var(--bad)" role="alert"></p>
+      <div class="rowb">${it.id ? '<button type="button" class="danger sm" data-del>Delete</button>' : ""}<span style="flex:1"></span><button type="button" class="ghost" data-x>Cancel</button><button data-save>Save</button></div></form>`;
+    document.body.appendChild(dlg);
+    const q = (s) => dlg.querySelector(s), close = () => { dlg.close(); dlg.remove(); };
+    dlg.querySelectorAll("[data-x]").forEach((b) => (b.onclick = close));
+    dlg.addEventListener("cancel", () => setTimeout(() => dlg.remove(), 0));
+    q("[data-pic]").onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { image = await shrinkImage(f); const box2 = q(".pepic"); let im = box2.querySelector("img"); if (!im) { im = document.createElement("img"); box2.prepend(im); } im.src = image; }
+      catch (x) { q("[data-err]").textContent = x.message; }
+    };
+    q("[data-nopic]")?.addEventListener("click", (e) => { image = null; q(".pepic img")?.remove(); e.target.remove(); });
+    q("[data-ai]")?.addEventListener("click", async (e) => {
+      const notes = q("#pe_b").value.trim();
+      if (notes.length < 15) { q("[data-aimsg]").textContent = "Write a few rough lines first."; return; }
+      e.target.disabled = true; q("[data-aimsg]").textContent = "Writing…";
+      try { const r = await api("POST", "/student/portfolio/write", { notes, title: q("#pe_t").value.trim(), kind: q("#pe_k").value });
+        undo = notes; q("#pe_b").value = r.text; q("[data-undo]").hidden = false; q("[data-aimsg]").textContent = "Check it says only what you did, then edit if needed."; }
+      catch (x) { q("[data-aimsg]").textContent = x.message; }
+      e.target.disabled = false;
+    });
+    q("[data-undo]")?.addEventListener("click", (e) => { if (undo !== null) { q("#pe_b").value = undo; undo = null; e.target.hidden = true; q("[data-aimsg]").textContent = ""; } });
+    q("[data-del]")?.addEventListener("click", async () => {
+      if (!confirm("Delete this portfolio item?")) return;
+      try { Object.assign(F, await api("DELETE", `/student/portfolio/${it.id}`)); close(); draw(); toast("Deleted"); } catch (x) { q("[data-err]").textContent = x.message; }
+    });
+    q("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { kind: q("#pe_k").value, title: q("#pe_t").value.trim(), body: q("#pe_b").value.trim(), tools: q("#pe_o").value, link: q("#pe_l").value.trim() };
+      if (image) body.image = image; else if (image === null) body.removeImage = true;
+      if (!it.id && it.module_key) { body.course_id = it.course_id; body.module_key = it.module_key; }
+      q("[data-save]").disabled = true;
+      try { Object.assign(F, await api(it.id ? "PUT" : "POST", it.id ? `/student/portfolio/${it.id}` : "/student/portfolio", body)); close(); draw(); toast("Saved to your portfolio"); }
+      catch (x) { q("[data-err]").textContent = x.message; q("[data-save]").disabled = false; }
+    };
+    dlg.showModal();
+  };
+  draw();
 }
 function renderMe(view) {
   const st = D.stats, lv = level(st.xp);
@@ -450,7 +554,6 @@ function renderMe(view) {
       ${g.mods.filter((m) => m.kind === "lesson" && lessonSteps(m).length).map((m) => { const p = Math.round(mastery(m, e, cs) * 100); const blind = (e.cards || []).some((c) => c.l === m.title && c.blind);
         return `<div class="sk"><span>${esc(m.short)}${blind ? ' <span title="Answered wrong while sure: review it">⚠️</span>' : ""}</span><div class="skbar"><i style="width:${p}%" class="${p >= 70 ? "hi" : p >= 35 ? "mid" : "lo"}"></i></div><b>${m.done || p ? `${p}%` : "—"}</b></div>`; }).join("")}</div>`).join("");
   }
-  const portfolio = all.filter((m) => ["lab", "task", "project"].includes(m.kind) && m.done);
   const refl = D.enrolments.flatMap((x) => x.reflections || []);
   view.innerHTML = `<div class="card"><h2>${esc(D.student.name)}</h2><p class="small mut" style="margin-top:-6px">${esc(D.student.email)}</p>
       <div class="stats"><div><b>${st.xp}</b><span>XP</span></div><div><b>🔥 ${st.streak}</b><span>day streak · best ${st.best}</span></div><div><b>${lessons.filter((m) => m.done).length}/${lessons.length}</b><span>lessons</span></div><div><b>${lv.n}</b><span>${esc(lv.name)}</span></div></div></div>
@@ -460,13 +563,13 @@ function renderMe(view) {
     ${skills ? `<div class="card"><h2>Skill map</h2><p class="small mut" style="margin-top:-6px">Mastery grows when you answer a lesson's questions right again on later days. ⚠️ marks a blind spot: answered wrong while sure. Ask Aii and the AI labs use this map to pitch tasks at your level.</p>${skills}</div>` : ""}
     <div class="card"><h2>Career levels</h2><ol class="levels">${LEVELS.map(([x, n], i) => `<li class="${i + 1 <= lv.n ? "got" : ""}"><b>${esc(n)}</b><span class="small mut">${x} XP</span></li>`).join("")}</ol>
       <p class="small mut">Earn XP by playing lessons (more for a good score), attending live classes, finishing AI labs and checks, daily practice and weekly reflections. Sometimes there's a surprise bonus.</p></div>
-    <div class="card"><h2>My portfolio</h2><p class="small mut" style="margin-top:-6px">Work you've completed in the AI SimOffice, to talk about in interviews.</p>
-      ${portfolio.length ? `<ul class="port">${portfolio.map((m) => `<li><span class="tag ${esc(m.kind)}">${KIND[m.kind]}</span>${esc(m.short || m.title)}<span class="small mut"> · ${esc(weekOf(m))}</span></li>`).join("")}</ul>` : '<p class="small mut">Finish AI labs and the capstone to build your portfolio.</p>'}</div>
+    <section class="card" id="pfol"><h2>🗂️ My portfolio</h2><p class="small mut">Loading…</p></section>
     ${refl.length ? `<div class="card"><h2>My reflections</h2>${refl.map((r) => `<div class="rf"><b>${esc(r.week_key)}</b>${r.learned ? `<p><span class="mut">Learned:</span> ${esc(r.learned)}</p>` : ""}${r.confused ? `<p><span class="mut">Confused:</span> ${esc(r.confused)}</p>` : ""}${r.apply ? `<p><span class="mut">Will use it:</span> ${esc(r.apply)}</p>` : ""}</div>`).join("")}</div>` : ""}
     <div class="card"><h2>Leaderboard</h2><label class="tog"><input type="checkbox" id="lbt"${D.student.leaderboard ? " checked" : ""}> <span>Show me on my batch's weekly leaderboard (first name and initial only)</span></label></div>
     <form class="card" id="pw"><h2>Change password</h2><div class="grid g2"><div><label for="p1">Current password</label><input id="p1" type="password" required autocomplete="current-password"></div><div><label for="p2">New password (8+ characters)</label><input id="p2" type="password" minlength="8" required autocomplete="new-password"></div></div><p class="small" id="pmsg" role="status"></p><button>Change password</button></form>`;
   bindAbout(view);
   publicProfileCard(view.querySelector("#pubp"));
+  portfolioCard(view.querySelector("#pfol"));
   view.querySelector("#lbt").onchange = async (ev) => {
     try { await api("POST", "/student/settings", { leaderboard: ev.target.checked }); D.student.leaderboard = ev.target.checked; toast(ev.target.checked ? "You're on the leaderboard" : "Removed from the leaderboard"); }
     catch (x) { toast(x.message); ev.target.checked = !ev.target.checked; }

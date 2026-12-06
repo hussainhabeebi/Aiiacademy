@@ -20,10 +20,11 @@ async function get(path) {
 }
 
 function card(c) {
-  return `<a class="cand" href="/candidates/?id=${esc(c.slug)}"><div class="crow"><div class="av">${esc(initials(c.name))}</div><div><h3>${esc(c.name)}</h3>
+  return `<a class="cand" href="${esc(c.path)}"><div class="crow"><div class="av">${esc(initials(c.name))}</div><div><h3>${esc(c.name)}</h3>
       <p class="small mut" style="margin:0">${esc(c.headline || c.courses.join(" · "))}${c.city ? ` · ${esc(c.city)}` : ""}</p></div></div>
     <div class="vline" style="margin-top:12px"><span class="ok">✔ ${c.tasks} verified paid task${c.tasks === 1 ? "" : "s"}</span>${c.rating ? `<span>${stars(Math.round(c.rating))} ${c.rating} from ${c.ratings} business${c.ratings === 1 ? "" : "es"}</span>` : ""}</div>
     <div class="vline"><span>📚 ${c.weeksDone} course week${c.weeksDone === 1 ? "" : "s"} finished</span>${c.skills ? `<span>🧩 ${c.skills} skill${c.skills === 1 ? "" : "s"} proven</span>` : ""}</div>
+    ${c.portfolio ? `<div class="vline"><span>🗂️ ${c.portfolio} portfolio piece${c.portfolio === 1 ? "" : "s"}</span>${c.availability.length ? `<span>${esc(c.availability.join(" · "))}</span>` : ""}</div>` : ""}
     ${c.latest ? `<p class="small" style="margin:6px 0 0">Latest: ${c.latest.icon} ${esc(c.latest.title)}</p>` : ""}</a>`;
 }
 
@@ -41,13 +42,13 @@ async function list() {
 
 async function profile(slug) {
   let d;
-  try { d = await get(`/public/candidate?id=${encodeURIComponent(slug)}`); }
+  const pre = document.getElementById("pdata");
+  try { d = pre ? JSON.parse(pre.textContent) : await get(`/public/candidate?id=${encodeURIComponent(slug)}`); }
   catch (x) { app.innerHTML = `${header}<main class="wrap"><div class="card"><h2>Profile not available</h2><p>${esc(x.message)}</p><a class="btn" href="/candidates/">See all candidates</a></div></main>`; return; }
   const p = d.profile;
-  document.title = `${p.name} · verified work history · Aii Academy`;
   const weeks = p.training.reduce((a, c) => a + c.weeksDone, 0);
   const skills = p.training.reduce((a, c) => a + c.skills.length, 0);
-  const url = location.origin + "/candidates/?id=" + p.slug;
+  const url = location.origin + p.path;
   const wa = waLink(d.academy.whatsapp, `Hi, I'd like to talk about hiring ${p.name} from Aii Academy: ${url}`);
   app.innerHTML = `${header}<main class="wrap">
     <section class="hero"><div class="crow"><div class="av" style="width:60px;height:60px;font-size:24px">${esc(initials(p.name))}</div><div>
@@ -57,11 +58,18 @@ async function profile(slug) {
         <div><b>${weeks}</b><span>course weeks finished</span></div><div><b>${skills}</b><span>job skills proven</span></div></div>
       <div class="rowb">${wa ? `<a class="btn" style="background:#fff;color:#420490" href="${wa}" target="_blank" rel="noopener">Talk to us about hiring ${esc(p.name.split(" ")[0])}</a>` : ""}<button class="ghost" id="share" style="background:transparent;color:#fff;border-color:#b9a0f5">Share this profile</button></div></section>
     <div class="vnote"><span>🛡️</span><span>This is a work history, not a certificate. Every task below was done for a real, paying business, checked by an Aii Academy coach before delivery and accepted by the business. Ratings and comments are the business's own words. Business names are kept private.</span></div>
+    ${p.about || p.tools.length || p.availability.length || p.languages || p.link ? `<section class="card"><h2 style="margin-top:0">About</h2>${p.about ? `<p style="white-space:pre-wrap">${esc(p.about)}</p>` : ""}
+      <div class="kv">${p.availability.length ? `<span>Open to</span><b>${esc(p.availability.join(" · "))}</b>` : ""}${p.languages ? `<span>Languages</span><b>${esc(p.languages)}</b>` : ""}${p.link ? `<span>Link</span><a href="${esc(p.link)}" target="_blank" rel="nofollow ugc noopener">${esc(p.link.replace(/^https?:\/\//, "").slice(0, 60))}</a>` : ""}</div>
+      ${p.tools.length ? `<div class="chips">${p.tools.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}</section>` : ""}
     <h2>Verified work</h2>
     ${p.work.map((w) => `<section class="card work"><h3>${w.icon} ${esc(w.title)}</h3>
       <div class="vline"><span class="ok">✔ Coach checked · business accepted</span><span>For a business${w.city ? ` in ${esc(w.city)}` : ""}</span><span>${esc(month(w.done))}</span><span>Ref ${esc(w.ref)}</span></div>
       ${w.skill ? `<p class="small mut" style="margin:0">Skill: ${esc(w.skill)}</p>` : ""}
       ${w.rating ? `<p style="margin:6px 0 0">${stars(w.rating)}</p>` : ""}${w.review ? `<p class="quote">“${esc(w.review)}”</p>` : ""}</section>`).join("") || '<div class="card"><p class="mut" style="margin:0">No paid tasks yet. They appear here as soon as a business accepts one.</p></div>'}
+    ${p.portfolio.length ? `<h2>Portfolio</h2><p class="small mut" style="margin-top:-8px">In ${esc(p.name.split(" ")[0])}'s own words. Pieces marked ✔ are course work our portal recorded as finished.</p><div class="pgrid">${p.portfolio.map((x) => `<section class="card pitem">
+      ${x.image ? `<a href="${esc(x.image)}" target="_blank" rel="noopener"><img src="${esc(x.image)}" alt="${esc(x.title)}" loading="lazy"></a>` : ""}<div class="pbody"><p class="small mut" style="margin:0">${esc(x.kind)}${x.verified ? ` · <span class="okc">✔ Finished in ${esc(x.course || "the course")}</span>` : ""}</p>
+      <h3>${esc(x.title)}</h3>${x.body ? `<p style="white-space:pre-wrap">${esc(x.body)}</p>` : ""}${x.tools.length ? `<div class="chips">${x.tools.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+      ${x.link ? `<p class="small" style="margin:10px 0 0"><a href="${esc(x.link)}" target="_blank" rel="nofollow ugc noopener">🔗 See the work</a></p>` : ""}</div></section>`).join("")}</div>` : ""}
     <h2>Verified training</h2>
     ${p.training.map((c) => `<section class="card"><div class="spread"><h3 style="margin:0">${esc(c.course)}</h3>${c.completed ? '<span class="tag ok">Course completed</span>' : ""}</div>
       <div class="bar"><i style="width:${Math.round((c.lessonsDone / Math.max(1, c.lessons)) * 100)}%"></i></div>
@@ -75,6 +83,8 @@ async function profile(slug) {
   };
 }
 
-const id = new URLSearchParams(location.search).get("id");
-if (id) profile(id); else list();
+const old = new URLSearchParams(location.search).get("id");
+const fromPath = (/([0-9a-f]{10})\/?$/.exec(location.pathname) || [])[1];
+if (old && /^[0-9a-f]{10}$/.test(old)) location.replace("/candidates/" + old);
+else if (fromPath) profile(fromPath); else list();
 })();

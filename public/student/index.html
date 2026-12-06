@@ -229,6 +229,14 @@ button.lr:hover:not(:disabled){background:#faf5ff}button.lr:disabled{opacity:1;c
 .skbar .hi{background:#22c55e}.skbar .mid{background:var(--gold)}.skbar .lo{background:#f87171}.sk b{text-align:right}
 .port{list-style:none;padding:0;margin:0}.port li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rf{border-top:1px solid var(--line);padding:10px 0}.rf p{margin:4px 0}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.pill2{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;cursor:pointer;background:#fff;color:var(--ink);font-weight:500;min-height:0;margin:0}
+.pill2 input{width:auto;margin:0}.pill2:has(input:checked){border-color:var(--brand);background:var(--soft)}.pill2.sug{color:var(--brand)}
+.pflist{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}.pflist li{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px}
+.pflist img,.pfph{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none;background:var(--soft);display:grid;place-items:center;font-size:22px}
+.pft{flex:1;min-width:0;display:flex;flex-direction:column}.pft b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfb{display:flex;gap:4px;flex:none}.pfb button{min-width:36px;justify-content:center;padding:0 8px}
+@media (max-width:520px){.pflist li{flex-wrap:wrap}.pfb{width:100%;justify-content:flex-end}}
+.pdlg{border:0;border-radius:18px;padding:18px;width:min(620px,94vw);max-height:92vh;overflow:auto}.pdlg::backdrop{background:rgba(20,10,40,.55)}.pdlg textarea{width:100%}
+.pepic{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pepic img{width:120px;height:80px;object-fit:cover;border-radius:10px}.okline{color:var(--ok);font-weight:600}
 .tog{display:flex;gap:10px;align-items:flex-start;cursor:pointer}.tog input{width:auto;margin-top:3px}
 .reflc{background:linear-gradient(160deg,#6d28d9,#2e0a6b);justify-content:flex-start}.reflc label{color:#fff;margin-top:10px}.reflc textarea{width:100%}
 @media (max-width:560px){.sk{grid-template-columns:minmax(0,1fr) 70px 40px}.rbtns.row2{flex-direction:column}}

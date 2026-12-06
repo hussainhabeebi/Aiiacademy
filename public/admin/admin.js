@@ -292,7 +292,7 @@ pages.student = async (q, id) => {
         </div>` : ""}</div>
       <div class="card"><h2>Public work history</h2>
         <p class="small mut">${s.profile_on ? (s.profile_hidden ? "The student made it public, but staff have hidden it." : "Public: listed on Aii candidates.") : "Private. The student can make it public from their Profile tab."}</p>
-        <div class="row">${s.profile_slug && s.profile_on && !s.profile_hidden ? `<a class="btn ghost" href="/candidates/?id=${esc(s.profile_slug)}" target="_blank" rel="noopener">View public page</a>` : ""}
+        <div class="row">${s.profile_slug && s.profile_on && !s.profile_hidden ? `<a class="btn ghost" href="/candidates/${esc(s.profile_slug)}" target="_blank" rel="noopener">View public page</a>` : ""}
         ${canEdit() && s.profile_on ? `<button class="${s.profile_hidden ? "" : "danger"}" id="pubhide">${s.profile_hidden ? "Show it again" : "Hide it"}</button>` : ""}</div></div>
     </div>
     <div class="spread"><h2>Enrolments</h2>${canEdit() ? '<button id="addEnrol" class="ghost">Add enrolment</button>' : ""}</div>

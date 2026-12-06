@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Allow: /api/public/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /student/
+Disallow: /business/
+
+Sitemap: https://aiiacademy.in/sitemap.xml

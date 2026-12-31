@@ -1550,7 +1550,7 @@ export async function sitemap(request, env) {
   const rows = await all(db, `SELECT s.name, s.profile_slug, COALESCE((SELECT MAX(updated_at) FROM portfolio_items pi WHERE pi.student_id=s.id),
       (SELECT MAX(done_at) FROM tasks t WHERE t.student_id=s.id AND t.status='done')) AS changed FROM students s WHERE ${PROFILE_LISTED} LIMIT 5000`);
   const u = (loc, last) => `<url><loc>${hesc(origin + loc)}</loc>${last ? `<lastmod>${hesc(String(last).slice(0, 10))}</lastmod>` : ""}</url>`;
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${u("/")}${u("/candidates/")}${rows.map((r) => u(profilePath(r.name, r.profile_slug), r.changed)).join("")}</urlset>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${u("/")}${u("/courses/ai-accounts-officer/")}${u("/candidates/")}${rows.map((r) => u(profilePath(r.name, r.profile_slug), r.changed)).join("")}</urlset>`;
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
 }
 

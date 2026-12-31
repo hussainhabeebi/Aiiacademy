@@ -15,6 +15,10 @@ The Aii Academy website, admin console (LMS backend) and student portal. Hosted 
 
 - `public/`: everything served to browsers
   - `index.html`, `js/app.js`: the public website (pages, enrolment form, the 15 tool demos). Dark cinematic design: neural-network hero canvas, scroll reveals, a phone preview of the student app. On phones it behaves like an app: compact top bar, bottom tab bar (Home, Courses, Enrol, Tools, Business), swipe carousels and page transitions. Course outlines, lab companies and bosses live in `CO` in `js/app.js`.
+  - `courses/ai-accounts-officer/`: the course's own landing page (syllabus, fees, enrolment form). `courses/course.css` and `courses/course.js` are shared, ready for the other four courses. To add one: create its folder and page, add it to `PAGE` in `js/app.js` and to `sitemap()` in the API
+  - `js/enrol.js`: **fees, tax, coupons and payment options for the whole public site**, and the enrolment request. Change prices here only
+  - `js/people.js`: trainers and student stories for the course pages. Their sections stay hidden until you add real entries
+  - `css/site.css`: the public site's styles
   - `manifest.webmanifest`: lets visitors add the site to their home screen as an app
   - `admin/`: admin console (`index.html`, `admin.js`, `admin.css`)
   - `student/`: student portal
@@ -51,7 +55,7 @@ The Aii Academy website, admin console (LMS backend) and student portal. Hosted 
 
 There is no online payment. The enrolment page shows the course fee, any coupon, and GST (India, 18%) or VAT (UAE, 5%), then the amount payable. The learner submits their details and gets a reference number. The Aii Academy team then contacts them on WhatsApp, collects the fee manually and confirms the seat.
 
-Submitting the form opens WhatsApp with the enrolment filled in (reference, name, contact, course and plan, country, coupon, GSTIN or TRN, amount payable, note), addressed to the academy's number **+91 92920 04435**. The learner presses send. The "For business" request form works the same way. To change the number, edit `WA` in `public/js/app.js` and the `wa.me` links in `public/index.html`.
+Submitting the form opens WhatsApp with the enrolment filled in (reference, name, contact, course and plan, country, coupon, GSTIN or TRN, amount payable, note), addressed to the academy's number **+91 92920 04435**. The learner presses send. The "For business" request form works the same way. To change the number, edit `wa` in `public/js/enrol.js` and the `wa.me` links in `public/index.html` and `public/courses/`.
 
 Later, the form can also save each enrolment to Leadvyne or a sheet, so nothing depends on the learner pressing send.
 
